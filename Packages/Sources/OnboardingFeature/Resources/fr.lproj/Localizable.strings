@@ -2,6 +2,9 @@
 "A new NFT experience" = "Une nouvelle expérience NFT";
 
 /* No comment provided by engineer. */
+"Current page" = "Page actuelle";
+
+/* No comment provided by engineer. */
 "Enjoy trading and collecting NFTs with minimal fees and maximum value." = "Profitez du trading et de la collecte de NFTs avec des frais minimaux et une valeur maximale";
 
 /* No comment provided by engineer. */
@@ -20,6 +23,15 @@
 "Lowest fees in the market" = "Les frais les plus bas du marché";
 
 /* No comment provided by engineer. */
+"Next onboarding page" = "Page d’accueil suivante";
+
+/* No comment provided by engineer. */
+"Onboarding page" = "Page d’accueil";
+
+/* No comment provided by engineer. */
+"Previous onboarding page" = "Page d’accueil précédente";
+
+/* No comment provided by engineer. */
 "Skip" = "Passer";
 
 /* No comment provided by engineer. */
@@ -27,4 +39,3 @@
 
 /* No comment provided by engineer. */
 "Unlock your potential in a booming market of crypto-based artistry." = "Débloquez votre potentiel dans un marché en plein essor de l'art basé sur la crypto";
-

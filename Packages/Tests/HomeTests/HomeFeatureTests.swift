@@ -94,5 +94,7 @@ struct HomeFeatureTests {
             $0.errorMessage = "Failed to load items"
             $0.isLoading = false
         }
+
+        await store.receive(\.internal.nftsResponse)
     }
 }

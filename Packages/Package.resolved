@@ -1,5 +1,5 @@
 {
-  "originHash" : "f8ce64865af8532ac60f8f675aee03dec46f54fd173bc70adb6b96fdbc4cf610",
+  "originHash" : "1a7118601995449569c50de0dbc78768c1c923418309a462ef74c199301a193a",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -26,6 +26,15 @@
       "state" : {
         "revision" : "fd16d76fd8b9a976d88bfb6cacc05ca8d19c91b6",
         "version" : "1.1.0"
+      }
+    },
+    {
+      "identity" : "factory",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/hmlongco/Factory",
+      "state" : {
+        "revision" : "8c1c080cdf74188dd6aaa36d8d13206bb465f8f1",
+        "version" : "3.0.4"
       }
     },
     {
@@ -116,6 +125,15 @@
       "state" : {
         "revision" : "b7e1104502eca3a213b46303391ca4d3bc8ddec1",
         "version" : "2.30910.0"
+      }
+    },
+    {
+      "identity" : "navigator",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/hmlongco/Navigator",
+      "state" : {
+        "revision" : "0f7ee436350ac8594dc2ccaad5b76899ed271526",
+        "version" : "2.0.2"
       }
     },
     {

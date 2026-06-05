@@ -4,8 +4,10 @@ import HomeFeature
 import NotificationsFeature
 import ProfileFeature
 import SearchFeature
+import NavigatorUI
 import SwiftUI
 import ComposableArchitecture
+import StyleGuide
 import TCAHelpers
 
 @Reducer
@@ -175,21 +177,20 @@ public struct RootView: View {
     public var body: some View {
         ZStack {
             TabView(selection: $store.selectedTab.sending(\.view.tabSelected)) {
-                NavigationStack {
+                ManagedNavigationStack {
                     HomeView(
                         store: store.scope(state: \.home, action: \.internal.home)
                     )
                 }
                 .tabItem {
-                    Image(Tab.home.systemImage, bundle: .module)
-                        .renderingMode(.template)
+                    RootTabIcon(tab: .home)
                 }
                 .tag(Tab.home)
                 #if os(iOS)
-                .toolbarBackground(.white, for: .tabBar)
+                .toolbarBackground(Color.neutral8, for: .tabBar)
                 #endif
 
-                NavigationStack {
+                ManagedNavigationStack {
                     SearchView(
                         store: store.scope(
                             state: \.search,
@@ -198,37 +199,36 @@ public struct RootView: View {
                     )
                 }
                 .tabItem {
-                    Image(Tab.search.systemImage, bundle: .module)
-                        .renderingMode(.template)
+                    RootTabIcon(tab: .search)
                 }
                 .tag(Tab.search)
                 #if os(iOS)
-                .toolbarBackground(.white, for: .tabBar)
+                .toolbarBackground(Color.neutral8, for: .tabBar)
                 #endif
 
                 Color.clear
                     .tabItem {
-                        Color.clear
-                            .frame(width: 30, height: 30)
+                        RootTabIcon(tab: .add)
                     }
                     .tag(Tab.add)
 
-                NotificationsView(
-                    store: store.scope(
-                        state: \.notifications,
-                        action: \.internal.notifications
+                ManagedNavigationStack {
+                    NotificationsView(
+                        store: store.scope(
+                            state: \.notifications,
+                            action: \.internal.notifications
+                        )
                     )
-                )
+                }
                 .tabItem {
-                    Image(Tab.notifications.systemImage, bundle: .module)
-                        .renderingMode(.template)
+                    RootTabIcon(tab: .notifications)
                 }
                 .tag(Tab.notifications)
                 #if os(iOS)
-                .toolbarBackground(.white, for: .tabBar)
+                .toolbarBackground(Color.neutral8, for: .tabBar)
                 #endif
 
-                NavigationStack {
+                ManagedNavigationStack {
                     ProfileView(
                         store: store.scope(
                             state: \.profile,
@@ -237,12 +237,11 @@ public struct RootView: View {
                     )
                 }
                 .tabItem {
-                    Image(Tab.profile.systemImage, bundle: .module)
-                        .renderingMode(.template)
+                    RootTabIcon(tab: .profile)
                 }
                 .tag(Tab.profile)
                 #if os(iOS)
-                .toolbarBackground(.white, for: .tabBar)
+                .toolbarBackground(Color.neutral8, for: .tabBar)
                 .toolbar(addButtonVisibility ? .visible : .hidden, for: .tabBar)
                 #endif
             }

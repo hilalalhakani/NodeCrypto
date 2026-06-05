@@ -4,15 +4,23 @@ import TCAHelpers
 import SwiftUI
 
 @Reducer
-public struct OnboardingStepperFeature {
+public struct OnboardingStepperFeature: Sendable {
     @Shared(.currentStep) var currentStep: OnboardingStep = .step1
     public init() {}
 
     @ObservableState
     public struct State: Equatable, Sendable {
-        public var forwardButtonDisabled = false
         public var backwardButtonDisabled = true
-        public init() {}
+        public var forwardButtonDisabled = false
+
+        public init(currentStep: OnboardingStep = .step1) {
+            updateButtonAvailability(currentStep: currentStep)
+        }
+
+        mutating func updateButtonAvailability(currentStep: OnboardingStep) {
+            backwardButtonDisabled = currentStep.isFirst
+            forwardButtonDisabled = currentStep.isLast
+        }
     }
 
     @CasePathable
@@ -24,7 +32,7 @@ public struct OnboardingStepperFeature {
 
     @CasePathable
     public enum InternalAction: Sendable {
-        case updateButtons
+        case currentStepChanged(OnboardingStep)
     }
 
     @CasePathable
@@ -32,121 +40,117 @@ public struct OnboardingStepperFeature {
 
     @CasePathable
     public enum ViewAction: Sendable {
-        case onForwardButtonPress
-        case onBackwardButtonPress
         case onAppear
+        case onBackwardButtonPress
+        case onForwardButtonPress
     }
 
     public var body: some Reducer<State, Action> {
-
         Reduce { state, action in
-
             switch action {
             case let .view(viewAction):
                 switch viewAction {
                 case .onForwardButtonPress:
-                        if currentStep.rawValue < OnboardingStep.allCases.count - 1 {
+                    if !currentStep.isLast {
                         $currentStep.withLock({ $0.next() })
-                        state.backwardButtonDisabled = false
-                        state.forwardButtonDisabled = currentStep.rawValue == OnboardingStep.allCases.count - 1
                     }
+                    state.updateButtonAvailability(currentStep: currentStep)
                     return .none
 
                 case .onBackwardButtonPress:
-                    if currentStep.rawValue > 0 {
+                    if !currentStep.isFirst {
                         $currentStep.withLock({ $0.previous() })
-                        state.forwardButtonDisabled = false
-                        state.backwardButtonDisabled = currentStep.rawValue == 0
                     }
+                    state.updateButtonAvailability(currentStep: currentStep)
                     return .none
 
-                    case .onAppear:
-                        return .publisher {
-                            $currentStep
-                                .publisher
-                                .dropFirst()
-                                .map{ _ in Action.internal(.updateButtons) }
-                        }
+                case .onAppear:
+                    state.updateButtonAvailability(currentStep: currentStep)
+                    return .none
                 }
+
             case .delegate:
                 return .none
 
-                case .internal(let action):
-                    switch action {
-                        case .updateButtons:
-                            state.forwardButtonDisabled = currentStep.rawValue == OnboardingStep.allCases.count - 1
-                            state.backwardButtonDisabled = currentStep.rawValue == 0
-                            return .none
-                    }
+            case let .internal(.currentStepChanged(step)):
+                state.updateButtonAvailability(currentStep: step)
+                return .none
             }
         }
     }
 }
 
 struct OnboardingStepper: View {
-    @Bindable var store: StoreOf<OnboardingStepperFeature>
-    let disabledColor = Color.neutral5
+    let store: StoreOf<OnboardingStepperFeature>
 
     init(store: StoreOf<OnboardingStepperFeature>) {
         self.store = store
     }
 
     var body: some View {
-            HStack {
-                Button(action: {
-                    store.send(.view(.onBackwardButtonPress))
-                }) {
+        HStack {
+            Button {
+                store.send(.view(.onBackwardButtonPress))
+            } label: {
+                Label {
+                    Text("Previous onboarding page", bundle: .module)
+                } icon: {
                     Image(systemName: "arrow.backward")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(
-                    StepperButtonStyle(isDisabled: store.backwardButtonDisabled)
-                )
+            }
+            .labelStyle(.iconOnly)
+            .frame(maxWidth: .infinity)
+            .disabled(store.backwardButtonDisabled)
+            .buttonStyle(
+                StepperButtonStyle(isDisabled: store.backwardButtonDisabled)
+            )
 
-                Divider()
-                    .frame(width: 2, height: 24)
+            Divider()
+                .frame(width: 2, height: 24)
 
-                Button(action: {
-                    store.send(.view(.onForwardButtonPress))
-                }) {
+            Button {
+                store.send(.view(.onForwardButtonPress))
+            } label: {
+                Label {
+                    Text("Next onboarding page", bundle: .module)
+                } icon: {
                     Image(systemName: "arrow.forward")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(
-                    StepperButtonStyle(isDisabled: store.forwardButtonDisabled)
-                )
             }
-            .frame(width: 154, height: 64)
-            .background(Color.neutral8)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
-            .task {
-                store.send(.view(.onAppear))
-            }
+            .labelStyle(.iconOnly)
+            .frame(maxWidth: .infinity)
+            .disabled(store.forwardButtonDisabled)
+            .buttonStyle(
+                StepperButtonStyle(isDisabled: store.forwardButtonDisabled)
+            )
+        }
+        .frame(width: 154, height: 64)
+        .background(Color.neutral8)
+        .clipShape(.rect(cornerRadius: 16))
+        .task {
+            store.send(.view(.onAppear))
+        }
     }
 }
 
 #if DEBUG
-    struct OnboardingStepperPreviewDark: PreviewProvider {
-        static var previews: some View {
-            OnboardingStepper(
-                store: .init(
-                    initialState: .init(),
-                    reducer: { OnboardingStepperFeature() }
-                )
+    #Preview("Dark") {
+        OnboardingStepper(
+            store: .init(
+                initialState: .init(),
+                reducer: { OnboardingStepperFeature() }
             )
-            .preferredColorScheme(.dark)
-        }
+        )
+        .preferredColorScheme(.dark)
     }
 
-    struct OnboardingStepperPreviewLight: PreviewProvider {
-        static var previews: some View {
-            OnboardingStepper(
-                store: .init(
-                    initialState: .init(),
-                    reducer: { OnboardingStepperFeature() }
-                )
+    #Preview("Light") {
+        OnboardingStepper(
+            store: .init(
+                initialState: .init(),
+                reducer: { OnboardingStepperFeature() }
             )
-            .preferredColorScheme(.light)
-        }
+        )
+        .preferredColorScheme(.light)
     }
 #endif

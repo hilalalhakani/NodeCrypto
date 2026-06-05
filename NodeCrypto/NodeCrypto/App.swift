@@ -6,35 +6,32 @@
 //
 
 import AppFeature
-import TCAHelpers
 import ComposableArchitecture
-import OnboardingFeature
+import Firebase
+import Foundation
 import SwiftUI
 import XCTestDynamicOverlay
-import APIClientLive
-import Firebase
-import APIClient
 
 @MainActor
 final class AppDelegate: NSObject {
- 
-    private static var resolvedAPIClient: APIClient {
+
+    private static var apiBaseURL: URL {
         #if LIVE
-        let baseURL = URL(string: "http://localhost:8080")!
-        return .liveValue(baseURL: baseURL)
+        return URL(string: "http://localhost:8080")!
         #else
-        return .mockValue
+        return URL(string: "https://dev-api.example.com")!
         #endif
     }
- 
-    let store = Store(
-        initialState: AppFeature.State(),
-        reducer: {
-            AppFeature()
-                .dependency(\.analyticsClient, .consoleLogger)
-                .dependency(\.apiClient, resolvedAPIClient)
-        }
-    )
+
+    lazy var store: StoreOf<AppFeature> = AppFactory.makeStore()
+
+    override init() {
+        AppFactory.configure(
+            apiBaseURL: Self.apiBaseURL,
+            analyticsClient: .consoleLogger
+        )
+        super.init()
+    }
 
     @Dependency(\.userNotificationCenter) var userNotificationCenter
     @Dependency(\.userNotificationDelegate) var userNotificationDelegate

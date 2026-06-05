@@ -1,3 +1,21 @@
+/* Root tab title. */
+"Home" = "Home";
+
+/* Root tab title. */
+"Search" = "Search";
+
+/* Root tab title. */
+"Create" = "Create";
+
+/* Root tab title. */
+"Notifications" = "Notifications";
+
+/* Root tab title. */
+"Profile" = "Profile";
+
+/* Floating create action accessibility label. */
+"Create collectible" = "Create collectible";
+
 /* No comment provided by engineer. */
 "Multiple" = "Multiple";
 

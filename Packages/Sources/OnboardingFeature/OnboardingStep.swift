@@ -18,12 +18,20 @@ public enum OnboardingStep: Int, CaseIterable, Comparable, Equatable, Sendable {
     case step3
     case step4
 
+    var isFirst: Bool {
+        self == Self.first
+    }
+
+    var isLast: Bool {
+        self == Self.last
+    }
+
     mutating func next() {
-        self = Self(rawValue: rawValue + 1) ?? Self.allCases.last!
+        self = advanced(by: 1)
     }
 
     mutating func previous() {
-        self = Self(rawValue: rawValue - 1) ?? Self.allCases.first!
+        self = advanced(by: -1)
     }
 
     public static func < (lhs: Self, rhs: Self) -> Bool {
@@ -61,5 +69,18 @@ public enum OnboardingStep: Int, CaseIterable, Comparable, Equatable, Sendable {
                 gradientColors: [Color.onboarding2Gradient1, Color.onboarding2Gradient2]
             )
         }
+    }
+
+    private static var first: Self {
+        allCases.first ?? .step1
+    }
+
+    private static var last: Self {
+        allCases.last ?? .step4
+    }
+
+    private func advanced(by offset: Int) -> Self {
+        let rawValue = min(max(self.rawValue + offset, Self.first.rawValue), Self.last.rawValue)
+        return Self(rawValue: rawValue) ?? self
     }
 }

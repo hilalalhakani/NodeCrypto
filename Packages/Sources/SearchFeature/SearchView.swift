@@ -12,6 +12,7 @@ import StyleGuide
 import ComposableArchitecture
 import TCAHelpers
 import Dependencies
+import NavigatorUI
 
 @Reducer
 public struct SearchFeatureReducer: Sendable {
@@ -165,10 +166,26 @@ public struct SearchFeatureReducer: Sendable {
     }
 }
 
+extension SearchFeatureReducer.SearchDestination: NavigationDestination {
+    public var body: some View {
+        switch self {
+        case .bestArtist:
+            Text("Artist", bundle: .module)
+        case .modeling:
+            Text("Modeling", bundle: .module)
+        case .recentUploaded:
+            Text("Recent Uploaded", bundle: .module)
+        case .videos:
+            Text("Videos", bundle: .module)
+        }
+    }
+}
+
 // MARK: - SearchView
 public struct SearchView: View {
     // MARK: - Properties
     @Bindable var store: StoreOf<SearchFeatureReducer>
+    @Environment(\.navigator) private var navigator
 
     // MARK: - Initialization
     public init(store: StoreOf<SearchFeatureReducer>) {
@@ -185,27 +202,11 @@ public struct SearchView: View {
         }
         .animation(.easeInOut, value: store.isSearching)
         .task { onAppearTask() }
-        .navigationDestination(item: $store.selectedDestination.sending(\.internal.onSelectedDestinationChange)) {
-            destinationView(for: $0)
-        }
     }
 
     // MARK: - Private Methods
     private func onAppearTask() {
         store.send(.view(.onAppear))
-    }
-
-    private func destinationView(for destination: SearchFeatureReducer.SearchDestination) -> some View {
-        switch destination {
-        case .bestArtist:
-            Text("Artist", bundle: .module)
-        case .modeling:
-            Text("Modeling", bundle: .module)
-        case .recentUploaded:
-            Text("Recent Uploaded", bundle: .module)
-        case .videos:
-            Text("Videos", bundle: .module)
-        }
     }
 
     private func onTitleChange(_ title: String) {
@@ -214,6 +215,7 @@ public struct SearchView: View {
 
     private func onDestinationSelected(_ destination: SearchFeatureReducer.SearchDestination) {
         store.send(.view(.destinationSelected(destination)))
+        navigator.navigate(to: destination)
     }
 
     private func onHistoryItemTapped(_ item: String) {
@@ -282,7 +284,7 @@ public struct SearchView: View {
                 store.searchBar.searchText
             )
         )
-        .foregroundColor(.gray)
+        .foregroundStyle(Color.neutral4)
         .frame(maxHeight: .infinity, alignment: .center)
     }
 
@@ -297,21 +299,33 @@ public struct SearchView: View {
         }
     }
 
+    @ViewBuilder
     private func nftCellView(_ nft: NFT) -> some View {
-        SharedViews.RemoteImageView(url: URL(string: nft.imageURL)!)
-            .frame(height: 168)
-            .cornerRadius(8)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
-            .overlay(alignment: .topLeading) {
-                if nft.isNew {
-                    newBadgeLabel
+        if let url = URL(string: nft.imageURL) {
+            SharedViews.RemoteImageView(url: url)
+                .frame(height: 168)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(alignment: .topLeading) {
+                    if nft.isNew {
+                        newBadgeLabel
+                    }
                 }
-            }
-            .overlay(alignment: .center) {
-                if nft.isVideo {
-                    videoIndicator
+                .overlay(alignment: .center) {
+                    if nft.isVideo {
+                        videoIndicator
+                    }
                 }
-            }
+                .accessibilityLabel(Text("NFT artwork", bundle: .module))
+        } else {
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color.neutral6)
+                .frame(height: 168)
+                .overlay {
+                    Image(systemName: "photo")
+                        .foregroundStyle(Color.neutral4)
+                }
+                .accessibilityLabel(Text("NFT artwork unavailable", bundle: .module))
+        }
     }
 
     private var newBadgeLabel: some View {
@@ -328,7 +342,7 @@ public struct SearchView: View {
         Image(systemName: "play.circle.fill")
             .resizable()
             .frame(width: 44, height: 44)
-            .foregroundColor(.white)
+            .foregroundStyle(Color.neutral8)
     }
 
     private var suggestionsForm: some View {
@@ -375,7 +389,7 @@ public struct SearchView: View {
         Section {
             if store.searchHistory.isEmpty {
                 Text("No search history", bundle: .module)
-                    .foregroundColor(.gray)
+                    .foregroundStyle(Color.neutral4)
                     .italic()
             } else {
                 ForEach(store.searchHistory, id: \.self) { item in
@@ -395,9 +409,9 @@ public struct SearchView: View {
         Button { onHistoryItemTapped(item) } label: {
             HStack {
                 Image(systemName: "clock.arrow.circlepath")
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                 Text(item)
-                    .foregroundColor(.primary)
+                    .foregroundStyle(.primary)
                 Spacer()
             }
         }
@@ -407,7 +421,7 @@ public struct SearchView: View {
         Button { onClearSearchHistory() } label: {
             Text("Clear History", bundle: .module)
         }
-        .foregroundColor(.red)
+        .foregroundStyle(.red)
     }
 
     private func suggestionLink(
@@ -420,24 +434,24 @@ public struct SearchView: View {
         Button { onDestinationSelected(destination) } label: {
             HStack {
                 Image(systemName: icon)
-                    .foregroundColor(color)
+                    .foregroundStyle(color)
                     .frame(width: 24, height: 24)
                     .padding(8)
                     .background(color.opacity(0.1))
-                    .cornerRadius(8)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(.headline)
                         .foregroundStyle(Color.neutral2)
                     Text(subtitle)
-                        .foregroundColor(.gray)
+                        .foregroundStyle(Color.neutral4)
                 }
 
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .foregroundColor(.gray)
+                    .foregroundStyle(Color.neutral4)
             }
         }
         .contentShape(Rectangle())

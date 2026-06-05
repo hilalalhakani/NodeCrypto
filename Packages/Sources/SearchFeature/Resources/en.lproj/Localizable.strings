@@ -45,3 +45,9 @@
 
 /* No comment provided by engineer. */
 "No results found for '%@'" = "No results found for '%@'";
+
+/* NFT thumbnail accessibility label. */
+"NFT artwork" = "NFT artwork";
+
+/* Broken NFT thumbnail accessibility label. */
+"NFT artwork unavailable" = "NFT artwork unavailable";

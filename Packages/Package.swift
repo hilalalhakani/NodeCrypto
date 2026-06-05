@@ -34,6 +34,8 @@ let package = Package(
         .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.12.0"),
         .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.17.6"),
         .package(url: "https://github.com/firebase/firebase-ios-sdk.git", from: "12.4.0"),
+        .package(url: "https://github.com/hmlongco/Factory", from: "3.0.4"),
+        .package(url: "https://github.com/hmlongco/Navigator", from: "2.0.2"),
         .package(url: "https://github.com/tgrapperon/swift-dependencies-additions", revision: "0afff683710e63433847641562da5908fe01205f"),
     ],
     targets: [
@@ -42,12 +44,15 @@ let package = Package(
         .target(
             name: "AppFeature",
             dependencies: [
+                "APIClient",
+                "APIClientLive",
                 "Root",
                 "OnboardingFeature",
                 "ConnectWalletFeature",
                 "SharedViews",
                 "SharedModels",
                 "Keychain",
+                .product(name: "FactoryKit", package: "Factory"),
             ],
             resources: [.process("Resources")]
         ),
@@ -67,6 +72,8 @@ let package = Package(
                 "NotificationsFeature",
                 "SearchFeature",
                 "CreateFeature",
+                "StyleGuide",
+                .product(name: "NavigatorUI", package: "Navigator"),
             ],
             resources: [.process("Media.xcassets"), .process("en.lproj"), .process("fr.lproj")]
         ),
@@ -149,7 +156,8 @@ let package = Package(
                 "SharedViews",
                 "StyleGuide",
                 "TCAHelpers",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+                .product(name: "NavigatorUI", package: "Navigator")
             ],
             resources: [.process("Resources")]
         ),

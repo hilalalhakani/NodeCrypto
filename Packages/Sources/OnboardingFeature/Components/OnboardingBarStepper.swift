@@ -8,19 +8,28 @@ struct OnboardingBarStepper: View {
 
     var body: some View {
         HStack {
-            ForEach(0 ... numberOfSteps - 1, id: \.self) { index in
+            ForEach(Array(OnboardingStep.allCases.prefix(numberOfSteps)), id: \.self) { step in
                 Button(
                     action: {
-                        currentStep = .init(rawValue: index)!
+                        currentStep = step
                     },
                     label: {
                         RoundedRectangle(cornerRadius: 4, style: .circular)
                     }
                 )
                 .animation(.easeIn, value: currentStep)
+                .accessibilityLabel(
+                    Text("Onboarding page", bundle: .module)
+                )
+                .accessibilityValue(
+                    step == currentStep
+                        ? Text("Current page", bundle: .module)
+                        : Text("\(step.rawValue + 1)/\(numberOfSteps)")
+                )
                 .buttonStyle(
                     StepperBarButtonStyle(
-                        selectedIndex: $currentStep.wrappedValue.rawValue, currentIndex: index
+                        selectedIndex: $currentStep.wrappedValue.rawValue,
+                        currentIndex: step.rawValue
                     ))
             }
         }

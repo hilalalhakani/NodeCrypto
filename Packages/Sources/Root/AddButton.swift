@@ -12,12 +12,13 @@ public struct AddButton: View {
     }
 
     public var body: some View {
-        Button(
-            action: {
-                haptics.impactOccurred(.medium)
-                action()
-            },
-            label: {
+        Button {
+            haptics.impactOccurred(.medium)
+            action()
+        } label: {
+            Label {
+                Text("Create collectible", bundle: .module)
+            } icon: {
                 Image("Add", bundle: .module)
                     .padding(12)
                     .background(
@@ -26,7 +27,8 @@ public struct AddButton: View {
                             .shadow(color: Color.primary1.opacity(0.3), radius: 4, x: 0, y: 2)
                     )
             }
-        )
+        }
+        .labelStyle(.iconOnly)
         .frame(width: 48, height: 48)
         .buttonStyle(ScaleButtonStyle())
     }

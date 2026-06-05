@@ -8,7 +8,7 @@ public enum Tab: CaseIterable, Sendable {
   case notifications
   case profile
 
-    public var systemImage: String {
+  public var systemImage: String {
     switch self {
     case .home:
       return "HomeIcon"
@@ -23,7 +23,22 @@ public enum Tab: CaseIterable, Sendable {
     }
   }
 
-    public var index: Int {
+  public var title: String {
+    switch self {
+    case .home:
+      return "Home"
+    case .search:
+      return "Search"
+    case .add:
+      return "Create"
+    case .notifications:
+      return "Notifications"
+    case .profile:
+      return "Profile"
+    }
+  }
+
+  public var index: Int {
     Tab.allCases.firstIndex(of: self) ?? 0
   }
 }

@@ -27,3 +27,6 @@
 
 /* No comment provided by engineer. */
 "Auto Saved" = "Sauvegarde automatique";
+
+/* Profile toolbar menu accessibility label. */
+"Profile actions" = "Actions du profil";

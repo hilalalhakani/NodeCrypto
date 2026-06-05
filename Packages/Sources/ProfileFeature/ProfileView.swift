@@ -422,18 +422,20 @@ public struct ProfileView: View {
 #if os(iOS)
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(
-                    action: {
-                     store.send(.view(.menuButtonPressed), animation: .easeIn(duration: 0.3))
-                    },
-                    label: {
-                        Image(systemName: "ellipsis")
-                            .foregroundColor(Color.neutral8)
-                            .frame(width: 32, height: 32)
-                    }
-                )
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                store.send(.view(.menuButtonPressed), animation: .easeIn(duration: 0.3))
+            } label: {
+                Label {
+                    Text("Profile actions", bundle: .module)
+                } icon: {
+                    Image(systemName: "ellipsis")
+                }
             }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(Color.neutral8)
+            .frame(width: 44, height: 44)
+        }
     }
 #endif
 
