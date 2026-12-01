@@ -7,10 +7,8 @@
 
 import SwiftUI
 import APIClient
-import Dependencies
 import ComposableArchitecture
 import SharedModels
-import TCAHelpers
 import StyleGuide
 import SharedViews
 
@@ -49,56 +47,41 @@ public struct NotificationFeature {
 
     }
 
-    // MARK: - Action
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
+    public enum Action: ViewAction, Sendable {
+        case notificationsResponse(Result<[SharedModels.Notification], any Error>)
+        case view(View)
+        case delegate(Delegate)
 
-    //MARK: Internal Actions
-    @CasePathable
-    public enum InternalAction: Sendable {
-        case onGetNotifications(Result<[SharedModels.Notification], Error>)
-    }
-
-    //MARK: Delegate Actions
-    @CasePathable
-    public enum DelegateAction: Sendable { case goHome }
-
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case onAppear
-        case retryButtonTapped
-        case homeButtonTapped
-        case followButtonTapped(String)
-    }
-
-    // MARK: - Reducer
-    public var body: some ReducerOf<Self> {
-
-        //MARK: Internal Action Handler
-        NestedAction(\.internal) { state, action in
-            switch action {
-                case .onGetNotifications(.success(let notifications)):
-                    state.itemsState = notifications.isEmpty ? .empty : .loaded
-                    state.notifications = .init(notifications, uniquingIDsWith: { first, _ in first })
-                    return .none
-
-                case .onGetNotifications(.failure):
-                    state.itemsState = .failed
-                    return .none
-            }
+        @CasePathable
+        public enum View: Sendable {
+            case task
+            case retryButtonTapped
+            case homeButtonTapped
+            case followButtonTapped(String)
         }
 
-        //MARK: View Action Handler
-        NestedAction(\.view) { state, action in
+        @CasePathable
+        public enum Delegate: Sendable {
+            case goHome
+        }
+    }
+
+    public var body: some ReducerOf<Self> {
+        Reduce { state, action in
             switch action {
-            case .homeButtonTapped:
+            case let .notificationsResponse(.success(notifications)):
+                state.itemsState = notifications.isEmpty ? .empty : .loaded
+                state.notifications = .init(notifications, uniquingIDsWith: { first, _ in first })
+                return .none
+
+            case .notificationsResponse(.failure):
+                state.itemsState = .failed
+                return .none
+
+            case .view(.homeButtonTapped):
                 return .send(.delegate(.goHome))
 
-            case let .followButtonTapped(creatorID):
+            case let .view(.followButtonTapped(creatorID)):
                 guard let notification = state.notifications.first(where: { $0.creatorID == creatorID }) else {
                     return .none
                 }
@@ -107,30 +90,27 @@ public struct NotificationFeature {
                 }
                 return .none
 
-            case .onAppear, .retryButtonTapped:
-                if case .onAppear = action, state.itemsState != .loading { return .none }
+            case .view(.task), .view(.retryButtonTapped):
+                if case .view(.task) = action, state.itemsState != .loading { return .none }
                 state.itemsState = .loading
                 return .run { [profileAPI] send in
-                    let notifications = try await profileAPI.getNotifications()
-                    await send(.internal(.onGetNotifications(.success(notifications))))
-                } catch: { error, send in
-                    await send(.internal(.onGetNotifications(.failure(error))))
+                    await send(.notificationsResponse(Result { try await profileAPI.getNotifications() }))
                 }
                 .cancellable(id: CancelID.load, cancelInFlight: true)
+
+            case .delegate:
+                return .none
             }
         }
-
     }
-
-
 }
 
-// MARK: - NotificationsView
+@ViewAction(for: NotificationFeature.self)
 public struct NotificationsView: View {
 
     // MARK: - Properties
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let store: StoreOf<NotificationFeature>
+    public let store: StoreOf<NotificationFeature>
 
     // MARK: - Initialization
     public init(store: StoreOf<NotificationFeature>) {
@@ -155,7 +135,7 @@ public struct NotificationsView: View {
                 case .failed:
                     VStack {
                         Text("Could not load notifications", bundle: .module)
-                        Button { store.send(.view(.retryButtonTapped)) } label: {
+                        Button { send(.retryButtonTapped) } label: {
                             Text("Retry", bundle: .module)
                         }
                     }
@@ -164,7 +144,7 @@ public struct NotificationsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(reduceMotion ? nil : .easeInOut, value: store.itemsState)
         }
-        .task { await store.send(.view(.onAppear)).finish() }
+        .task { await send(.task).finish() }
     }
 
     // MARK: - View Components
@@ -174,7 +154,7 @@ public struct NotificationsView: View {
             Text("No recents", bundle: .module)
                 .foregroundStyle(Color.neutral2)
                 .font(.custom(FontName.dmSansBold.rawValue, size: 40))
-            Button { store.send(.view(.homeButtonTapped)) } label: {
+            Button { send(.homeButtonTapped) } label: {
                 Text("Get Home", bundle: .module)
             }
             .buttonStyle(.borderedProminent)
@@ -222,7 +202,7 @@ public struct NotificationsView: View {
                                 .font(.custom(FontName.poppinsRegular.rawValue, size: 12))
                         }
                         Button {
-                            store.send(.view(.followButtonTapped(notification.creatorID)))
+                            send(.followButtonTapped(notification.creatorID))
                         } label: {
                             Text(store.state.isFollowing(notification) ? "Unfollow" : "Follow", bundle: .module)
                                 .padding(.vertical, 8)

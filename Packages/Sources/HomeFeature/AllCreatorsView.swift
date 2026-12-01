@@ -8,7 +8,6 @@ import APIClient
 import SwiftUI
 import SharedModels
 import ComposableArchitecture
-import TCAHelpers
 import StyleGuide
 import SharedViews
 
@@ -37,62 +36,41 @@ public struct AllCreatorsReducer: Sendable {
         }
     }
 
-    // MARK: - Action
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-
-        public enum ViewAction: Sendable {
-            case onAppear
-            case followButtonTapped(Creator)
-        }
-
-        public enum InternalAction: Sendable {
-            case creatorsResponse(Result<[Creator], any Error>)
-        }
-
-        public enum DelegateAction: Sendable {}
+    public enum Action: Sendable {
+        case task
+        case followButtonTapped(Creator.ID)
+        case creatorsResponse(Result<[Creator], any Error>)
     }
 
-    // MARK: - Reducer
     public var body: some ReducerOf<Self> {
-
-        NestedAction(\.view) { state, action in
+        Reduce { state, action in
             switch action {
-            case .onAppear:
+            case .task:
                 guard state.creators.isEmpty else { return .none }
                 state.isLoading = true
                 state.loadFailed = false
                 return .run { [api] send in
-                    let creators = try await api.getCreators()
-                    await send(.internal(.creatorsResponse(.success(creators))))
-                } catch: { error, send in
-                    await send(.internal(.creatorsResponse(.failure(error))))
+                    await send(.creatorsResponse(Result { try await api.getCreators() }))
                 }
 
-            case let .followButtonTapped(creator):
-                guard let current = state.creators.first(where: { $0.id == creator.id }) else { return .none }
+            case let .followButtonTapped(id):
+                guard let current = state.creators.first(where: { $0.id == id }) else { return .none }
                 state.$followOverrides.withLock { overrides in
-                    overrides[current.id] = !(overrides[current.id] ?? current.isFollowing)
+                    overrides[id] = !(overrides[id] ?? current.isFollowing)
                 }
                 return .none
-            }
-        }
 
-        NestedAction(\.internal) { state, action in
-            switch action {
             case let .creatorsResponse(.success(items)):
                 state.creators = IdentifiedArrayOf<Creator>(items, uniquingIDsWith: { first, _ in first }).elements
                 state.isLoading = false
                 return .none
+
             case .creatorsResponse(.failure):
                 state.isLoading = false
                 state.loadFailed = true
                 return .none
             }
         }
-
     }
 }
 
@@ -116,7 +94,7 @@ public struct AllCreatorsView: View {
                         isFollowing: store.state.isFollowing(creator),
                         index: index,
                         onFollowTapped: {
-                            store.send(.view(.followButtonTapped(creator)))
+                            store.send(.followButtonTapped(creator.id))
                         }
                     )
                 }
@@ -129,7 +107,7 @@ public struct AllCreatorsView: View {
             } else if store.loadFailed {
                 VStack {
                     Text("Failed to load items", bundle: .module)
-                    Button { store.send(.view(.onAppear)) } label: { Text("Retry", bundle: .module) }
+                    Button { store.send(.task) } label: { Text("Retry", bundle: .module) }
                 }
             } else if store.creators.isEmpty {
                 Text("No creators yet", bundle: .module)
@@ -137,7 +115,7 @@ public struct AllCreatorsView: View {
         }
         .navigationTitle(Text("Best sellers", bundle: .module))
         .task {
-            await store.send(.view(.onAppear)).finish()
+            await store.send(.task).finish()
         }
     }
 }

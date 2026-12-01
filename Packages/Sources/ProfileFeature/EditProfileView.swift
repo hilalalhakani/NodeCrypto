@@ -5,7 +5,6 @@ import SharedModels
 import SharedViews
 import StyleGuide
 import SwiftUI
-import TCAHelpers
 
 @Reducer
 public struct EditProfileFeature: Sendable {
@@ -23,6 +22,16 @@ public struct EditProfileFeature: Sendable {
         public var isDisabled = false
         @Presents public var alert: AlertState<Action.Alert>?
 
+        public var twitterHandle: String {
+            get { user.twitterHandle ?? "" }
+            set { user.twitterHandle = newValue.isEmpty ? nil : newValue }
+        }
+
+        public var instagramHandle: String {
+            get { user.instagramHandle ?? "" }
+            set { user.instagramHandle = newValue.isEmpty ? nil : newValue }
+        }
+
         public init(user: User) {
             self.user = user
         }
@@ -35,27 +44,18 @@ public struct EditProfileFeature: Sendable {
         }
     }
 
-    public enum Action: TCAFeatureAction, Sendable {
+    public enum Action: ViewAction, Sendable {
+        case alert(PresentationAction<Alert>)
+        case imagePicker(ImagesPicker.Action)
+        case imageUploadResponse(Result<String, any Error>)
         case view(View)
-        case `internal`(Internal)
         case delegate(Delegate)
 
         @CasePathable
-        public enum View: Sendable, Equatable {
+        public enum View: BindableAction, Sendable {
+            case binding(BindingAction<State>)
             case submitButtonTapped
             case removeImageButtonTapped
-        }
-
-        @CasePathable
-        public enum Internal: Sendable {
-            case imageUploadResponse(Result<String, Error>)
-            case didUpdateName(String)
-            case didUpdateBio(String)
-            case didUpdateEmail(String)
-            case didUpdateTwitter(String)
-            case didUpdateInstagram(String)
-            case imagePicker(ImagesPicker.Action)
-            case alert(PresentationAction<Alert>)
         }
 
         @CasePathable
@@ -71,7 +71,8 @@ public struct EditProfileFeature: Sendable {
     }
 
     public var body: some ReducerOf<Self> {
-        Scope(state: \.imagePicker, action: \.internal.imagePicker) { ImagesPicker() }
+        BindingReducer(action: \.view)
+        Scope(\.imagePicker, action: \.imagePicker) { ImagesPicker() }
 
         Reduce { state, action in
             switch action {
@@ -86,10 +87,10 @@ public struct EditProfileFeature: Sendable {
                 return .run { [imageUploader] send in
                     let result = await Result { try await imageUploader.uploadImage(data) }
                     try Task.checkCancellation()
-                    await send(.internal(.imageUploadResponse(result)))
+                    await send(.imageUploadResponse(result))
                 }
 
-            case let .internal(.imageUploadResponse(.success(url))):
+            case let .imageUploadResponse(.success(url)):
                 state.isDisabled = false
                 state.user.profileImage = url
                 state.userImage = nil
@@ -97,7 +98,7 @@ public struct EditProfileFeature: Sendable {
                 state.finishSaving()
                 return .send(.delegate(.saved(state.user)))
 
-            case let .internal(.imageUploadResponse(.failure(error))):
+            case let .imageUploadResponse(.failure(error)):
                 state.isDisabled = false
                 state.alert = AlertState {
                     TextState("Couldn’t save image", bundle: .module)
@@ -124,7 +125,7 @@ public struct EditProfileFeature: Sendable {
                 }
                 return .none
 
-            case .internal(.alert(.presented(.confirmRemoveImage))):
+            case .alert(.presented(.confirmRemoveImage)):
                 state.userImage = nil
                 state.userImageData = nil
                 state.imagePicker = .init()
@@ -132,31 +133,25 @@ public struct EditProfileFeature: Sendable {
                 state.isProfileSubmitted = false
                 return .none
 
-            case let .internal(.didUpdateName(value)):
-                state.user.fullName = value
-            case let .internal(.didUpdateBio(value)):
-                state.user.profileDescription = value
-            case let .internal(.didUpdateEmail(value)):
-                state.user.email = value
-            case let .internal(.didUpdateTwitter(value)):
-                state.user.twitterHandle = value.isEmpty ? nil : value
-            case let .internal(.didUpdateInstagram(value)):
-                state.user.instagramHandle = value.isEmpty ? nil : value
-            case let .internal(.imagePicker(.delegate(.loadSingleImage(image, data)))):
+            case .view(.binding):
+                break
+
+            case let .imagePicker(.delegate(.loadSingleImage(image, data))):
                 state.userImage = data == nil ? nil : image
                 state.userImageData = image == nil ? nil : data
-            case .internal(.imagePicker), .internal(.alert), .delegate:
+            case .imagePicker, .alert, .delegate:
                 return .none
             }
             state.isProfileSubmitted = false
             return .none
         }
-        .ifLet(\.$alert, action: \.internal.alert)
+        .ifLet(\.$alert, action: \.alert)
     }
 }
 
+@ViewAction(for: EditProfileFeature.self)
 public struct EditProfileView: View {
-    @Bindable var store: StoreOf<EditProfileFeature>
+    @Bindable public var store: StoreOf<EditProfileFeature>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focusedField: FocusedField?
 
@@ -192,7 +187,7 @@ public struct EditProfileView: View {
         .alert(
             $store.scope(
                 state: \.alert,
-                action: \.internal.alert
+                action: \.alert
             )
         )
         .disabled(store.isDisabled)
@@ -207,7 +202,7 @@ public struct EditProfileView: View {
     private var fields: some View {
         ProfileTextField(
             title: "DISPLAY NAME",
-            text: $store.user.fullName.sending(\.internal.didUpdateName)
+            text: $store.user.fullName
         )
         .focused($focusedField, equals: .name)
         .id(FocusedField.name)
@@ -217,7 +212,7 @@ public struct EditProfileView: View {
 
         ProfileTextField(
             title: "BIO",
-            text: $store.user.profileDescription.sending(\.internal.didUpdateBio),
+            text: $store.user.profileDescription,
             textFieldHeight: 72
         )
         .focused($focusedField, equals: .bio)
@@ -228,7 +223,7 @@ public struct EditProfileView: View {
 
         ProfileTextField(
             title: "EMAIL",
-            text: $store.user.email.sending(\.internal.didUpdateEmail)
+            text: $store.user.email
         )
         .focused($focusedField, equals: .email)
         .id(FocusedField.email)
@@ -240,10 +235,7 @@ public struct EditProfileView: View {
 
         ProfileTextField(
             title: "INSTAGRAM",
-            text: Binding(
-                get: { store.user.instagramHandle ?? "" },
-                set: { store.send(.internal(.didUpdateInstagram($0))) }
-            ),
+            text: $store.instagramHandle,
             overlayImageName: "instagram"
         )
         .focused($focusedField, equals: .instagram)
@@ -251,10 +243,7 @@ public struct EditProfileView: View {
 
         ProfileTextField(
             title: "Twitter",
-            text: Binding(
-                get: { store.user.twitterHandle ?? "" },
-                set: { store.send(.internal(.didUpdateTwitter($0))) }
-            ),
+            text: $store.twitterHandle,
             overlayImageName: "twitter"
         )
         .focused($focusedField, equals: .twitter)
@@ -267,7 +256,7 @@ public struct EditProfileView: View {
                 .foregroundStyle(Color.neutral4)
                 .font(.custom(FontName.poppinsRegular.rawValue, size: 14))
             Button(
-                action: { store.send(.view(.removeImageButtonTapped)) },
+                action: { send(.removeImageButtonTapped) },
                 label: {
                     Text("Remove", bundle: .module)
                         .foregroundStyle(Color.neutral2)
@@ -306,7 +295,7 @@ public struct EditProfileView: View {
         ImagePickerView(
             store: store.scope(
                 state: \.imagePicker,
-                action: \.internal.imagePicker
+                action: \.imagePicker
             ),
             label: { [userImage = store.userImage, profileImageURL = store.user.profileImage] in
                 Group {
@@ -336,7 +325,7 @@ public struct EditProfileView: View {
         ToolbarItem(placement: .primaryAction) {
             Button(
                 action: {
-                    store.send(.view(.submitButtonTapped))
+                    send(.submitButtonTapped)
                 },
                 label: {
                     Text("Done", bundle: .module)

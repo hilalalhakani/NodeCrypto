@@ -1,5 +1,5 @@
 import Foundation
-import ComposableArchitecture
+import Dependencies
 
 // MARK: - AnalyticsData
 
@@ -74,31 +74,5 @@ public extension DependencyValues {
     var analyticsClient: AnalyticsClient {
         get { self[AnalyticsClient.self] }
         set { self[AnalyticsClient.self] = newValue }
-    }
-}
-
-// MARK: - AnalyticsReducer
-
-public struct AnalyticsReducer<State, Action>: Reducer, @unchecked Sendable {
-    @usableFromInline
-    let toAnalyticsData: (State, Action) -> AnalyticsData?
-
-    @usableFromInline
-    @Dependency(\.analyticsClient) var analyticsClient
-
-    @inlinable
-    public init(_ toAnalyticsData: @escaping (State, Action) -> AnalyticsData?) {
-        self.toAnalyticsData = toAnalyticsData
-    }
-
-    @inlinable
-    public func reduce(into state: inout State, action: Action) -> Effect<Action> {
-        guard let analyticsData = toAnalyticsData(state, action) else {
-            return .none
-        }
-        let client = analyticsClient
-        return .run { _ in
-            client.sendAnalytics(analyticsData)
-        }
     }
 }

@@ -36,7 +36,7 @@ struct SearchSnapshotsTests {
     func testSearchingStateWithNoResults() {
         let store = StoreOf<SearchFeatureReducer>.snapshot(
             SearchFeatureReducer.State(
-                searchBar: .init(searchText: "Cosmic"),
+                searchText: "Cosmic",
                 searchHistory: ["Ethereum", "NFT", "DeFi", "Web3"],
                 searchResults: [],
                 isLoading: false
@@ -51,7 +51,7 @@ struct SearchSnapshotsTests {
     func testSearchingStateWithResults() {
         let store = StoreOf<SearchFeatureReducer>.snapshot(
             SearchFeatureReducer.State(
-                searchBar: .init(searchText: "Cosmic"),
+                searchText: "Cosmic",
                 searchHistory: ["Ethereum", "NFT", "DeFi", "Web3"],
                 searchResults: .init(uniqueElements: [.mock1]),
                 isLoading: false

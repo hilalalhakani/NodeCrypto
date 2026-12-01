@@ -1,11 +1,13 @@
 import SwiftUI
 import SharedViews
 import ComposableArchitecture
-import TCAHelpers
+import AnalyticsClient
 import StyleGuide
 
 @Reducer
 public struct OnboardingFeature: Sendable {
+    @Dependency(\.analyticsClient.sendAnalytics) var sendAnalytics
+
     public init() {}
 
     // MARK: - State
@@ -19,78 +21,55 @@ public struct OnboardingFeature: Sendable {
         }
     }
 
-    // MARK: - Action
-    @CasePathable
-    public enum Action: TCAFeatureAction {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
-
-    @CasePathable
-    public enum InternalAction {}
-
-    @CasePathable
-    public enum DelegateAction {
-        case onGetStartedButtonPressed
-    }
-
-    @CasePathable
-    public enum ViewAction {
-        case onSelectedIndexChange(OnboardingStep)
-        case onSkipButtonPressed
-        case onGetStartedButtonPressed
+    public enum Action: ViewAction, Sendable {
         case onboardingStepper(OnboardingStepperFeature.Action)
-    }
+        case view(View)
+        case delegate(Delegate)
 
-    // MARK: - Reducer
-    public var body: some Reducer<State, Action> {
-        AnalyticsReducer { _, action in
-            switch action {
-            case let .view(viewAction):
-                switch viewAction {
-                case .onSkipButtonPressed:
-                    return .event(name: "onSkipButtonPressed", properties: [:])
-
-                case .onGetStartedButtonPressed:
-                    return .event(name: "onGetStartedButtonPressed", properties: [:])
-
-                default:
-                    return .none
-                }
-
-            default:
-                return .none
-            }
+        @CasePathable
+        public enum View: Sendable {
+            case onSelectedIndexChange(OnboardingStep)
+            case onSkipButtonPressed
+            case onGetStartedButtonPressed
         }
 
-        NestedAction(\.view) { state, viewAction in
-            switch viewAction {
-            case .onboardingStepper:
-                return .none
+        @CasePathable
+        public enum Delegate: Sendable {
+            case onGetStartedButtonPressed
+        }
+    }
 
-            case .onSkipButtonPressed:
+    public var body: some ReducerOf<Self> {
+        Scope(\.onboardingStepper, action: \.onboardingStepper) {
+            OnboardingStepperFeature()
+        }
+        Reduce { state, action in
+            switch action {
+            case .view(.onSkipButtonPressed):
                 state.onboardingStepper.currentStep = .step4
-                return .none
+                return .run { _ in sendAnalytics(.event(name: "onSkipButtonPressed")) }
 
-            case let .onSelectedIndexChange(step):
+            case let .view(.onSelectedIndexChange(step)):
                 state.onboardingStepper.currentStep = step
                 return .none
 
-            case .onGetStartedButtonPressed:
-                return .send(.delegate(.onGetStartedButtonPressed))
-            }
-        }
+            case .view(.onGetStartedButtonPressed):
+                return .run { send in
+                    sendAnalytics(.event(name: "onGetStartedButtonPressed"))
+                    await send(.delegate(.onGetStartedButtonPressed))
+                }
 
-        Scope(state: \.onboardingStepper, action: \.view.onboardingStepper) {
-            OnboardingStepperFeature()
+            case .onboardingStepper, .delegate:
+                return .none
+            }
         }
     }
 }
 
+@ViewAction(for: OnboardingFeature.self)
 public struct OnboardingView: View {
     // MARK: - Properties
-    let store: StoreOf<OnboardingFeature>
+    public let store: StoreOf<OnboardingFeature>
     private var currentStep: OnboardingStep { store.currentStep }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .headline) private var buttonFontSize = 16
@@ -116,7 +95,7 @@ public struct OnboardingView: View {
             VStack {
                 HStack {
                     SkipButton(action: {
-                        store.send(.view(.onSkipButtonPressed))
+                        send(.onSkipButtonPressed)
                     })
 
                     Spacer()
@@ -125,7 +104,7 @@ public struct OnboardingView: View {
                         numberOfSteps: OnboardingStep.allCases.count,
                         currentStep: .init(
                             get: { currentStep },
-                            set: { store.send(.view(.onSelectedIndexChange($0))) }
+                            set: { send(.onSelectedIndexChange($0)) }
                         )
                     )
                 }
@@ -146,14 +125,14 @@ public struct OnboardingView: View {
                         OnboardingStepper(
                             store: self.store.scope(
                                 state: \.onboardingStepper,
-                                action: \.view.onboardingStepper
+                                action: \.onboardingStepper
                             )
                         )
                     }
                     else {
                         Button(
                             action: {
-                                store.send(.view(.onGetStartedButtonPressed))
+                                send(.onGetStartedButtonPressed)
                             },
                             label: {
                                 Text("Get started now", bundle: .module)

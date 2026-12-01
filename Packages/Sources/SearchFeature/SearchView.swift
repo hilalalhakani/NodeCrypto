@@ -10,8 +10,6 @@ import SwiftUI
 import SharedViews
 import StyleGuide
 import ComposableArchitecture
-import TCAHelpers
-import Dependencies
 import SharedModels
 
 @Reducer
@@ -31,10 +29,10 @@ public struct SearchFeatureReducer: Sendable {
 
     @ObservableState
     public struct State: Equatable, Sendable {
-        public var searchBar: SearchBarReducer.State = .init()
+        public var searchText = ""
         public var searchHistory: [String] = []
         public var isSearching: Bool { !query.isEmpty }
-        var query: String { searchBar.searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var query: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
         public var selectedDestination: SearchDestination?
         public var selectedSort: SortOrder = .title
         public var searchResults: IdentifiedArrayOf<NFTItem> = []
@@ -54,13 +52,13 @@ public struct SearchFeatureReducer: Sendable {
         }
 
         public init(
-            searchBar: SearchBarReducer.State = .init(),
+            searchText: String = "",
             searchHistory: [String] = [],
             selectedDestination: SearchDestination? = nil,
             searchResults: IdentifiedArrayOf<NFTItem> = [],
             isLoading: Bool = true
         ) {
-            self.searchBar = searchBar
+            self.searchText = searchText
             self.searchHistory = searchHistory
             self.selectedDestination = selectedDestination
             self.searchResults = searchResults
@@ -70,102 +68,69 @@ public struct SearchFeatureReducer: Sendable {
 
     public enum SortOrder: Hashable, Sendable { case title, artist }
 
-    // MARK: - Action
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-        case searchBar(SearchBarReducer.Action)
+    public enum Action: ViewAction, Sendable {
+        case catalogResponse(Result<[NFTItem], any Error>)
+        case view(View)
+
+        @CasePathable
+        public enum View: Sendable {
+            case sortChanged(SortOrder)
+            case historyItemTapped(String)
+            case destinationChanged(SearchDestination?)
+            case searchTextChanged(String)
+            case searchSubmitted
+            case clearSearchHistory
+            case retry
+            case task
+        }
     }
 
-    @CasePathable
-    public enum InternalAction: Sendable {
-        case onGetNFTResponse(Result<[NFTItem], Error>)
-    }
-
-    @CasePathable
-    public enum DelegateAction: Sendable {}
-
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case sortChanged(SortOrder)
-        case historyItemTapped(String)
-        case destinationChanged(SearchDestination?)
-        case clearSearchHistory
-        case retry
-        case onAppear
-    }
-
-    // MARK: - Reducer
     public var body: some ReducerOf<Self> {
-        Scope(state: \.searchBar, action: \.searchBar) {
-            SearchBarReducer()
-        }
-
-        CombineReducers {
-            NestedAction(\.view) { state, action in
-                switch action {
-                case .onAppear, .retry:
-                    state.isLoading = state.searchResults.isEmpty
-                    state.loadFailed = false
-                    return .run { [catalog] send in
-                        let items = try await catalog.getNFTS()
-                        await send(.internal(.onGetNFTResponse(.success(items))))
-                    } catch: { error, send in
-                        await send(.internal(.onGetNFTResponse(.failure(error))))
-                    }
-                    .cancellable(id: CancelID.load, cancelInFlight: true)
-
-                case .clearSearchHistory:
-                    state.searchHistory.removeAll()
-                    return .none
-                case let .historyItemTapped(query):
-                    state.searchBar.searchText = query
-                    return .none
-                case let .sortChanged(sort):
-                    state.selectedSort = sort
-                    return .none
-                case let .destinationChanged(destination):
-                    state.selectedDestination = destination
-                    return .none
-                }
-            }
-
-            NestedAction(\.internal) { state, action in
-                switch action {
-                case let .onGetNFTResponse(result):
-                    switch result {
-                    case .success(let nfts):
-                        state.searchResults = .init(nfts, uniquingIDsWith: { first, _ in first })
-                        state.isLoading = false
-                    case .failure:
-                        state.loadFailed = true
-                        state.isLoading = false
-                    }
-                    return .none
-                }
-            }
-        }
-
-        NestedAction(\.searchBar) { state, action in
+        Reduce { state, action in
             switch action {
-                case let .delegate(.searchSubmitted(query)):
-                    state.searchHistory.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
-                    state.searchHistory.append(query)
-                    return .none
-                default:
-                    return .none
-            }
+            case .view(.task), .view(.retry):
+                state.isLoading = state.searchResults.isEmpty
+                state.loadFailed = false
+                return .run { [catalog] send in
+                    await send(.catalogResponse(Result { try await catalog.getNFTS() }))
+                }
+                .cancellable(id: CancelID.load, cancelInFlight: true)
 
+            case .view(.clearSearchHistory):
+                state.searchHistory.removeAll()
+
+            case let .view(.historyItemTapped(query)), let .view(.searchTextChanged(query)):
+                state.searchText = query
+
+            case .view(.searchSubmitted):
+                let query = state.query
+                guard !query.isEmpty else { return .none }
+                state.searchHistory.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
+                state.searchHistory.append(query)
+
+            case let .view(.sortChanged(sort)):
+                state.selectedSort = sort
+
+            case let .view(.destinationChanged(destination)):
+                state.selectedDestination = destination
+
+            case let .catalogResponse(.success(nfts)):
+                state.searchResults = .init(nfts, uniquingIDsWith: { first, _ in first })
+                state.isLoading = false
+
+            case .catalogResponse(.failure):
+                state.loadFailed = true
+                state.isLoading = false
+            }
+            return .none
         }
     }
 }
 
-// MARK: - SearchView
+@ViewAction(for: SearchFeatureReducer.self)
 public struct SearchView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<SearchFeatureReducer>
+    @Bindable public var store: StoreOf<SearchFeatureReducer>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // MARK: - Initialization
@@ -182,7 +147,7 @@ public struct SearchView: View {
                 .transition(.opacity)
         }
         .animation(reduceMotion ? nil : .easeInOut, value: store.isSearching)
-        .task { await store.send(.view(.onAppear)).finish() }
+        .task { await send(.task).finish() }
         .navigationDestination(item: $store.selectedDestination.sending(\.view.destinationChanged)) { destination in
             destinationView(destination)
         }
@@ -210,11 +175,11 @@ public struct SearchView: View {
     }
 
     private func onHistoryItemTapped(_ item: String) {
-        store.send(.view(.historyItemTapped(item)))
+        send(.historyItemTapped(item))
     }
 
     private func onClearSearchHistory() {
-        store.send(.view(.clearSearchHistory))
+        send(.clearSearchHistory)
     }
 
     private var headerTitle: some View {
@@ -227,10 +192,8 @@ public struct SearchView: View {
 
     private var searchBarView: some View {
         SearchBar(
-            store: store.scope(
-                state: \.searchBar,
-                action: \.searchBar
-            )
+            searchText: $store.searchText.sending(\.view.searchTextChanged),
+            onSubmit: { send(.searchSubmitted) }
         )
         .padding(.horizontal, 25)
     }
@@ -275,7 +238,7 @@ public struct SearchView: View {
     }
 
     private var noResultsView: some View {
-        Text("No results found for '\(store.searchBar.searchText)'", bundle: .module)
+        Text("No results found for '\(store.searchText)'", bundle: .module)
         .foregroundStyle(Color.neutral4)
         .frame(maxHeight: .infinity, alignment: .center)
     }
@@ -283,7 +246,7 @@ public struct SearchView: View {
     private var retryView: some View {
         VStack {
             Text("Could not load collection", bundle: .module)
-            Button { store.send(.view(.retry)) } label: { Text("Retry", bundle: .module) }
+            Button { send(.retry) } label: { Text("Retry", bundle: .module) }
         }
     }
 
@@ -419,7 +382,7 @@ public struct SearchView: View {
         color: Color,
         title: LocalizedStringKey
     ) -> some View {
-        Button { store.send(.view(.destinationChanged(destination))) } label: {
+        Button { send(.destinationChanged(destination)) } label: {
             HStack {
                 Image(systemName: icon)
                     .foregroundStyle(color)
@@ -462,7 +425,7 @@ public struct SearchView: View {
     SearchView(
         store: Store(
             initialState: SearchFeatureReducer.State(
-                searchBar: .init(searchText: "Bitcoin"),
+                searchText: "Bitcoin",
                 searchHistory: ["Ethereum", "NFT", "DeFi", "Web3"],
                 searchResults: []
             )

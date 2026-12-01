@@ -7,7 +7,6 @@ import SearchFeature
 import SwiftUI
 import ComposableArchitecture
 import StyleGuide
-import TCAHelpers
 
 @Reducer
 public struct RootFeature: Sendable {
@@ -38,66 +37,59 @@ public struct RootFeature: Sendable {
         }
     }
 
-    // MARK: - Action
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
-
-    @CasePathable
-    public enum InternalAction: Sendable {
+    public enum Action: ViewAction, Sendable {
         case create(PresentationAction<CreateFeature.Action>)
         case profile(ProfileFeatureReducer.Action)
         case notifications(NotificationFeature.Action)
         case search(SearchFeatureReducer.Action)
         case home(HomeFeature.Action)
-    }
+        case view(View)
+        case delegate(Delegate)
 
-    @CasePathable
-    public enum DelegateAction: Sendable {}
+        @CasePathable
+        public enum View: Sendable {
+            case hideProfileActionsList
+            case editButtonPressed
+            case tabSelected(Tab)
+            case addButtonPressed
+            case hideWobbleMenu
+            case createSingleButtonTapped
+            case createMultipleButtonTapped
+        }
 
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case hideProfileActionsList
-        case editButtonPressed
-        case tabSelected(Tab)
-        case addButtonPressed
-        case hideWobbleMenu
-        case createSingleButtonTapped
-        case createMultipleButtonTapped
+        @CasePathable
+        public enum Delegate: Sendable {
+            case signedOut
+        }
     }
 
     // MARK: - Reducer
     public var body: some ReducerOf<Self> {
 
-        Scope(state: \.profile, action: \.internal.profile) {
+        Scope(state: \.profile, action: \.profile) {
             ProfileFeatureReducer()
         }
 
-        Scope(state: \.search, action: \.internal.search) {
+        Scope(state: \.search, action: \.search) {
             SearchFeatureReducer()
         }
 
-        Scope(state: \.notifications, action: \.internal.notifications) {
+        Scope(state: \.notifications, action: \.notifications) {
             NotificationFeature()
         }
 
-        Scope(state: \.home, action: \.internal.home) {
+        Scope(state: \.home, action: \.home) {
             HomeFeature()
         }
 
         Reduce { state, action in
             switch action {
-            case .view(.hideProfileActionsList), .internal(.profile(.delegate(.closeMenu))):
+            case .view(.hideProfileActionsList), .profile(.delegate(.closeMenu)):
                 state.showsProfileActionsList = false
 
             case .view(.editButtonPressed):
                 state.showsProfileActionsList = false
-                if let user = state.profile.user {
-                    state.profile.editProfile = .init(user: user)
-                }
+                return .send(.profile(.editButtonTapped))
 
             case .view(.tabSelected(.add)), .view(.addButtonPressed):
                 state.showsProfileActionsList = false
@@ -121,36 +113,40 @@ public struct RootFeature: Sendable {
             case .view(.hideWobbleMenu):
                 state.showsWobbleMenu = false
 
-            case .internal(.notifications(.delegate(.goHome))):
+            case .notifications(.delegate(.goHome)):
                 state.selectedTab = .home
                 state.showsWobbleMenu = false
                 state.showsProfileActionsList = false
 
-            case .internal(.create(.presented(.delegate(.listingCreated)))):
+            case .create(.presented(.delegate(.listingCreated))):
                 state.create = nil
                 state.selectedTab = .profile
-                state.profile.selectedTitle = "Created"
-                state.profile.refreshID += 1
+                return .send(.profile(.listingCreated))
 
-            case .internal(.profile(.delegate(.menuButtonPressed))):
+            case .profile(.delegate(.menuButtonPressed)):
                 state.showsWobbleMenu = false
                 state.showsProfileActionsList = true
 
-            case .internal, .delegate:
+            case .profile(.delegate(.signedOut)):
+                state.showsProfileActionsList = false
+                return .send(.delegate(.signedOut))
+
+            case .create, .profile, .notifications, .search, .home, .delegate:
                 break
             }
             return .none
         }
-        .ifLet(\.$create, action: \.internal.create) {
+        .ifLet(\.$create, action: \.create) {
             CreateFeature()
         }
     }
 }
 
 // MARK: - RootView
+@ViewAction(for: RootFeature.self)
 public struct RootView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<RootFeature>
+    @Bindable public var store: StoreOf<RootFeature>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // MARK: - Initialization
@@ -164,7 +160,7 @@ public struct RootView: View {
             TabView(selection: $store.selectedTab.sending(\.view.tabSelected)) {
                 NavigationStack {
                     HomeView(
-                        store: store.scope(state: \.home, action: \.internal.home)
+                        store: store.scope(state: \.home, action: \.home)
                     )
                 }
                 .tabItem {
@@ -179,7 +175,7 @@ public struct RootView: View {
                     SearchView(
                         store: store.scope(
                             state: \.search,
-                            action: \.internal.search
+                            action: \.search
                         )
                     )
                 }
@@ -201,7 +197,7 @@ public struct RootView: View {
                     NotificationsView(
                         store: store.scope(
                             state: \.notifications,
-                            action: \.internal.notifications
+                            action: \.notifications
                         )
                     )
                 }
@@ -217,7 +213,7 @@ public struct RootView: View {
                     ProfileView(
                         store: store.scope(
                             state: \.profile,
-                            action: \.internal.profile
+                            action: \.profile
                         )
                     )
                 }
@@ -234,7 +230,7 @@ public struct RootView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        store.send(.view(.hideWobbleMenu))
+                        send(.hideWobbleMenu)
                     }
                     .ignoresSafeArea()
             }
@@ -246,7 +242,7 @@ public struct RootView: View {
 
                 if store.showsAddButton {
                     AddButton {
-                        store.send(.view(.addButtonPressed))
+                        send(.addButtonPressed)
                     }
                 }
             }
@@ -260,11 +256,11 @@ public struct RootView: View {
             }
         }
         #if canImport(UIKit)
-        .fullScreenCover(item: $store.scope(state: \.create, action: \.internal.create)) { store in
+        .fullScreenCover(item: $store.scope(state: \.create, action: \.create)) { store in
             CreateView(store: store)
         }
         #else
-        .sheet(item: $store.scope(state: \.create, action: \.internal.create)) { store in
+        .sheet(item: $store.scope(state: \.create, action: \.create)) { store in
             CreateView(store: store)
         }
         #endif
@@ -278,14 +274,14 @@ public struct RootView: View {
             .background(BlurView())
             .ignoresSafeArea()
             .onTapGesture {
-                store.send(
-                    .view(.hideProfileActionsList),
+                send(
+                    .hideProfileActionsList,
                     animation: reduceMotion ? nil : .easeIn(duration: 0.2)
                 )
             }
             .overlay(alignment: .topTrailing) {
-                ProfileActionsList(store: store.scope(state: \.profile, action: \.internal.profile)) {
-                    store.send(.view(.editButtonPressed))
+                ProfileActionsList(store: store.scope(state: \.profile, action: \.profile)) {
+                    send(.editButtonPressed)
                 }
             }
     }
@@ -298,7 +294,7 @@ public struct RootView: View {
             .overlay {
                 VStack(spacing: 30) {
                     Button(action: {
-                        store.send(.view(.createSingleButtonTapped))
+                        send(.createSingleButtonTapped)
                     }) {
                         Text("Single", bundle: .module)
                             .foregroundStyle(Color.white)
@@ -310,7 +306,7 @@ public struct RootView: View {
                         .background(Color.white.opacity(0.3))
 
                     Button(action: {
-                        store.send(.view(.createMultipleButtonTapped))
+                        send(.createMultipleButtonTapped)
                     }) {
                         Text("Multiple", bundle: .module)
                             .foregroundStyle(Color.white)

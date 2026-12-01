@@ -1,6 +1,5 @@
 import ComposableArchitecture
 import StyleGuide
-import TCAHelpers
 import SwiftUI
 
 @Reducer
@@ -18,34 +17,18 @@ public struct OnboardingStepperFeature: Sendable {
         }
     }
 
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
-
-    @CasePathable
-    public enum InternalAction: Sendable {}
-
-    @CasePathable
-    public enum DelegateAction: Sendable {}
-
-    @CasePathable
-    public enum ViewAction: Sendable {
+    public enum Action: Sendable {
         case onBackwardButtonPress
         case onForwardButtonPress
     }
 
-    public var body: some Reducer<State, Action> {
+    public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case .view(.onForwardButtonPress):
+            case .onForwardButtonPress:
                 state.currentStep.next()
-            case .view(.onBackwardButtonPress):
+            case .onBackwardButtonPress:
                 state.currentStep.previous()
-            case .delegate, .internal:
-                break
             }
             return .none
         }
@@ -62,7 +45,7 @@ struct OnboardingStepper: View {
     var body: some View {
         HStack {
             Button {
-                store.send(.view(.onBackwardButtonPress))
+                store.send(.onBackwardButtonPress)
             } label: {
                 Label {
                     Text("Previous onboarding page", bundle: .module)
@@ -81,7 +64,7 @@ struct OnboardingStepper: View {
                 .frame(width: 2, height: 24)
 
             Button {
-                store.send(.view(.onForwardButtonPress))
+                store.send(.onForwardButtonPress)
             } label: {
                 Label {
                     Text("Next onboarding page", bundle: .module)

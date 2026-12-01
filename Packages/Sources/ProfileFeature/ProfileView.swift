@@ -5,7 +5,6 @@ import SharedModels
 import SharedViews
 import StyleGuide
 import SwiftUI
-import TCAHelpers
 
 @Reducer
 public struct ProfileFeatureReducer: Sendable {
@@ -53,43 +52,41 @@ public struct ProfileFeatureReducer: Sendable {
         var about: [AboutMeItem]?
     }
 
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
-
-    @CasePathable
-    public enum InternalAction: Sendable {
+    public enum Action: ViewAction, Sendable {
         case contentLoaded(Content)
-        case onSelectedTitleChange(String)
-        case editProfile(PresentationAction<EditProfileFeature.Action>)
-        case coverPicker(ImagesPicker.Action)
-        case coverSaved(userID: String, Result<String, Error>)
         case coverAlert(PresentationAction<Never>)
-    }
+        case coverPicker(ImagesPicker.Action)
+        case coverSaved(userID: String, Result<String, any Error>)
+        case editProfile(PresentationAction<EditProfileFeature.Action>)
+        case editButtonTapped
+        case listingCreated
+        case view(View)
+        case delegate(Delegate)
 
-    @CasePathable
-    public enum DelegateAction: Sendable {
-        case menuButtonPressed
-        case closeMenu
-    }
+        @CasePathable
+        public enum View: Sendable {
+            case task
+            case selectedTitleChanged(String)
+            case openURL(SocialAccount)
+            case logout
+            case menuButtonPressed
+            case removeCover
+        }
 
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case onAppear
-        case openURL(SocialAccount)
-        case logout
-        case menuButtonPressed
-        case removeCover
+        @CasePathable
+        public enum Delegate: Sendable {
+            case menuButtonPressed
+            case closeMenu
+            case signedOut
+        }
     }
 
     public var body: some ReducerOf<Self> {
-        Scope(state: \.coverPicker, action: \.internal.coverPicker) { ImagesPicker() }
+        Scope(\.coverPicker, action: \.coverPicker) { ImagesPicker() }
 
         Reduce { state, action in
             switch action {
-            case .view(.onAppear):
+            case .view(.task):
                 state.isLoading = state.nfts.isEmpty
                 state.loadFailed = false
                 return .run { [profile = apiClient.profile] send in
@@ -99,11 +96,11 @@ public struct ProfileFeatureReducer: Sendable {
                     async let about = try? profile.getUserInfo()
                     let content = await Content(saved: saved, liked: liked, created: created, about: about)
                     try Task.checkCancellation()
-                    await send(.internal(.contentLoaded(content)))
+                    await send(.contentLoaded(content))
                 }
                 .cancellable(id: CancelID.load, cancelInFlight: true)
 
-            case let .internal(.contentLoaded(content)):
+            case let .contentLoaded(content):
                 state.isLoading = false
                 state.loadFailed = content.saved == nil || content.liked == nil
                     || content.created == nil || content.about == nil
@@ -113,13 +110,17 @@ public struct ProfileFeatureReducer: Sendable {
                 if let items = content.about { state.aboutMeItems = .init(items, uniquingIDsWith: { first, _ in first }) }
                 return .none
 
-            case let .internal(.onSelectedTitleChange(title)):
+            case let .view(.selectedTitleChanged(title)):
                 state.selectTitle(title)
                 return .none
 
             case .view(.logout):
                 state.$user.withLock { $0 = nil }
-                return .merge(.cancel(id: CancelID.cover), .cancel(id: CancelID.load), .send(.delegate(.closeMenu)))
+                return .merge(
+                    .cancel(id: CancelID.cover),
+                    .cancel(id: CancelID.load),
+                    .send(.delegate(.signedOut))
+                )
 
             case let .view(.openURL(account)):
                 guard let url = Self.socialURL(account, user: state.user) else { return .none }
@@ -128,7 +129,17 @@ public struct ProfileFeatureReducer: Sendable {
             case .view(.menuButtonPressed):
                 return .send(.delegate(.menuButtonPressed))
 
-            case let .internal(.editProfile(.presented(.delegate(.saved(user))))):
+            case .editButtonTapped:
+                guard let user = state.user, state.editProfile == nil else { return .none }
+                state.editProfile = .init(user: user)
+                return .none
+
+            case .listingCreated:
+                state.selectTitle("Created")
+                state.refreshID += 1
+                return .none
+
+            case let .editProfile(.presented(.delegate(.saved(user)))):
                 state.$user.withLock {
                     guard var current = $0, current.id == user.id else { return }
                     current.fullName = user.fullName
@@ -141,24 +152,24 @@ public struct ProfileFeatureReducer: Sendable {
                 }
                 return .none
 
-            case let .internal(.coverPicker(.delegate(.loadSingleImage(_, data)))):
+            case let .coverPicker(.delegate(.loadSingleImage(_, data))):
                 guard let data, let userID = state.user?.id else { return .none }
                 return .merge(
                     .send(.delegate(.closeMenu)),
                     .run { [uploader = apiClient.imageUploader] send in
                         let result = await Result { try await uploader.uploadImage(data) }
                         try Task.checkCancellation()
-                        await send(.internal(.coverSaved(userID: userID, result)))
+                        await send(.coverSaved(userID: userID, result))
                     }
                     .cancellable(id: CancelID.cover, cancelInFlight: true)
                 )
 
-            case let .internal(.coverSaved(userID, .success(url))):
+            case let .coverSaved(userID, .success(url)):
                 guard state.user?.id == userID else { return .none }
                 state.$user.withLock { $0?.coverImage = url }
                 return .none
 
-            case let .internal(.coverSaved(userID, .failure(error))):
+            case let .coverSaved(userID, .failure(error)):
                 guard state.user?.id == userID else { return .none }
                 state.coverAlert = AlertState {
                     TextState("Couldn’t save cover", bundle: .module)
@@ -172,12 +183,12 @@ public struct ProfileFeatureReducer: Sendable {
                 state.$user.withLock { $0?.coverImage = nil }
                 return .merge(.cancel(id: CancelID.cover), .send(.delegate(.closeMenu)))
 
-            case .internal(.editProfile), .internal(.coverPicker), .internal(.coverAlert), .delegate:
+            case .editProfile, .coverPicker, .coverAlert, .delegate:
                 return .none
             }
         }
-        .ifLet(\.$editProfile, action: \.internal.editProfile) { EditProfileFeature() }
-        .ifLet(\.$coverAlert, action: \.internal.coverAlert)
+        .ifLet(\.$editProfile, action: \.editProfile) { EditProfileFeature() }
+        .ifLet(\.$coverAlert, action: \.coverAlert)
     }
 
     static func socialURL(_ account: SocialAccount, user: User?) -> URL? {
@@ -198,9 +209,10 @@ public struct ProfileFeatureReducer: Sendable {
 }
 
 // MARK: - ProfileView
+@ViewAction(for: ProfileFeatureReducer.self)
 public struct ProfileView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<ProfileFeatureReducer>
+    @Bindable public var store: StoreOf<ProfileFeatureReducer>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var user: User? { store.user }
     let gridLayout: [GridItem] = [
@@ -231,7 +243,7 @@ public struct ProfileView: View {
                 Spacer().frame(height: 24)
                 if store.loadFailed {
                     Button {
-                        store.send(.view(.onAppear))
+                        send(.task)
                     } label: {
                         Text("Couldn’t load all items. Retry", bundle: .module)
                     }
@@ -242,18 +254,18 @@ public struct ProfileView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             ExpandingMenuButton(
-                selectedTitle: $store.selectedTitle.sending(\.internal.onSelectedTitleChange),
+                selectedTitle: $store.selectedTitle.sending(\.view.selectedTitleChanged),
                 titles: store.titles,
                 bundle: .module
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: store.refreshID) {
-            await store.send(.view(.onAppear)).finish()
+            await send(.task).finish()
         }
-        .alert($store.scope(state: \.coverAlert, action: \.internal.coverAlert))
+        .alert($store.scope(state: \.coverAlert, action: \.coverAlert))
         .toolbar { toolbarContent }
-        .navigationDestination(item: $store.scope(state: \.editProfile, action: \.internal.editProfile)) { store in
+        .navigationDestination(item: $store.scope(state: \.editProfile, action: \.editProfile)) { store in
             EditProfileView(store: store)
                 #if os(iOS)
                 .toolbar(.hidden, for: .tabBar)
@@ -327,17 +339,17 @@ public struct ProfileView: View {
     private var socialButtonsView: some View {
         HStack(spacing: 24) {
             SocialButton(action: {
-                 store.send(.view(.openURL(.twitter)))
+                 send(.openURL(.twitter))
             }, imageResource: ImageResource(name: "twitter", bundle: .module), label: "Twitter")
             SocialButton(
                 action: {
-                  store.send(.view(.openURL(.instagram)))
+                  send(.openURL(.instagram))
                 },
                 imageResource: ImageResource(name: "instagram", bundle: .module), label: "Instagram"
             )
             SocialButton(
                 action: {
-                   store.send(.view(.openURL(.facebook)))
+                   send(.openURL(.facebook))
                 },
                 imageResource: ImageResource(name: "facebook", bundle: .module), label: "Facebook"
             )
@@ -398,7 +410,7 @@ public struct ProfileView: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button {
-                store.send(.view(.menuButtonPressed), animation: reduceMotion ? nil : .easeIn(duration: 0.3))
+                send(.menuButtonPressed, animation: reduceMotion ? nil : .easeIn(duration: 0.3))
             } label: {
                 Label {
                     Text("Profile actions", bundle: .module)

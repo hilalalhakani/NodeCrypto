@@ -49,14 +49,14 @@ struct HomeFeatureTests {
 
         await store.send(\.view.task)
 
-        await store.receive(\.internal.catalogResponse.success) {
+        await store.receive(\.catalogResponse.success) {
             $0.creators = .init(uniqueElements: self.creators)
             $0.nfts = .init(uniqueElements: self.nfts)
             $0.isLoading = false
         }
         store.dependencies.apiClient.home.getNFTS = { [] }
         await store.send(\.view.task)
-        await store.receive(\.internal.catalogResponse.success) {
+        await store.receive(\.catalogResponse.success) {
             $0.nfts = []
         }
     }
@@ -68,23 +68,25 @@ struct HomeFeatureTests {
         }
 
         await store.send(\.view.nftTapped, nftItem) {
-            $0.playerViewReducerState = PlayerViewReducer.State(nft: nftItem)
+            $0.destination = .player(.init(nft: nftItem))
         }
+        await store.send(\.view.allCreatorsButtonTapped)
+        await store.send(.destination(.dismiss)) { $0.destination = nil }
     }
 
     @Test func tappedStillImageKeepsPlayerClosed() async {
         let store = TestStore(initialState: HomeFeature.State()) { HomeFeature() }
         await store.send(\.view.nftTapped, NFTItem.mock1)
-        #expect(store.state.playerViewReducerState == nil)
+        #expect(store.state.destination == nil)
     }
 
     @Test func playerViewAction_stopPlayer() async {
-        let store = TestStore(initialState: HomeFeature.State(playerViewReducerState: .init(nft: nfts.first!))) {
+        let store = TestStore(initialState: HomeFeature.State(destination: .player(.init(nft: nfts[0])))) {
             HomeFeature()
         }
 
-        await store.send(\.internal.playerViewAction, .presented(.delegate(.playerClosed))) {
-            $0.playerViewReducerState = nil
+        await store.send(\.destination.player.delegate.playerClosed) {
+            $0.destination = nil
         }
     }
 
@@ -98,7 +100,7 @@ struct HomeFeatureTests {
 
         await store.send(\.view.task)
 
-        await store.receive(\.internal.catalogResponse.failure) {
+        await store.receive(\.catalogResponse.failure) {
             $0.errorMessage = "Failed to load items"
             $0.isLoading = false
         }
@@ -109,7 +111,7 @@ struct HomeFeatureTests {
             $0.isLoading = true
             $0.errorMessage = nil
         }
-        await store.receive(\.internal.catalogResponse.success) {
+        await store.receive(\.catalogResponse.success) {
             $0.isLoading = false
         }
     }
@@ -134,17 +136,17 @@ struct HomeFeatureTests {
         let store = TestStore(initialState: AllCreatorsReducer.State(creators: [])) { AllCreatorsReducer() } withDependencies: {
             $0.apiClient.home.getCreators = { throw URLError(.badServerResponse) }
         }
-        await store.send(.view(.onAppear)) { $0.isLoading = true }
-        await store.receive(\.internal) {
+        await store.send(.task) { $0.isLoading = true }
+        await store.receive(\.creatorsResponse) {
             $0.isLoading = false
             $0.loadFailed = true
         }
         store.dependencies.apiClient.home.getCreators = { [] }
-        await store.send(.view(.onAppear)) {
+        await store.send(.task) {
             $0.isLoading = true
             $0.loadFailed = false
         }
-        await store.receive(\.internal) { $0.isLoading = false }
+        await store.receive(\.creatorsResponse) { $0.isLoading = false }
     }
 
     @Test func followingCreatorSurvivesReturningToHome() async {
@@ -153,11 +155,11 @@ struct HomeFeatureTests {
             HomeFeature()
         }
         await store.send(\.view.allCreatorsButtonTapped) {
-            $0.allCreatorsState = .init(creators: [initial])
+            $0.destination = .allCreators(.init(creators: [initial]))
         }
-        await store.send(.internal(.allCreatorsAction(.presented(.view(.followButtonTapped(initial)))))) {
-            $0.allCreatorsState?.$followOverrides.withLock { $0[initial.id] = true }
+        await store.send(\.destination.allCreators.followButtonTapped, initial.id) {
+            $0.destination?.allCreators?.$followOverrides.withLock { $0[initial.id] = true }
         }
-        #expect(store.state.allCreatorsState?.isFollowing(initial) == true)
+        #expect(store.state.destination?.allCreators?.isFollowing(initial) == true)
     }
 }

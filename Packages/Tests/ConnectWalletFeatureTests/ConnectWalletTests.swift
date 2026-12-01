@@ -1,7 +1,7 @@
 import ComposableArchitecture
 import ConnectWalletFeature
 import SharedModels
-import TCAHelpers
+import AnalyticsClient
 import Testing
 
 @MainActor
@@ -21,7 +21,7 @@ struct ConnectWalletTests {
             $0.connectWallet = .init(wallet: wallet)
         }
         await store.send(\.view.openButtonPressed)
-        await store.send(\.view.popConnectingWalletView) { $0.connectWallet = nil }
+        await store.send(.connectWallet(.dismiss)) { $0.connectWallet = nil }
         await store.finish()
         #expect(events.value == [.event(name: "walletSelected", properties: ["wallet": wallet.rawValue])])
     }

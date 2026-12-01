@@ -4,9 +4,10 @@ import StyleGuide
 import SwiftUI
 import SharedViews
 
+@ViewAction(for: CreateFeature.self)
 public struct CreateView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<CreateFeature>
+    @Bindable public var store: StoreOf<CreateFeature>
 
     // MARK: - Initialization
     public init(store: StoreOf<CreateFeature>) {
@@ -15,7 +16,7 @@ public struct CreateView: View {
 
     // MARK: - Body
     public var body: some View {
-        NavigationStack {
+        NavigationStack(path: $store.scope(\.path, action: \.path)) {
             ZStack {
                 Color.neutral8
                     .ignoresSafeArea()
@@ -23,8 +24,8 @@ public struct CreateView: View {
                 VStack(spacing: 0) {
                     CreateTopBar(
                         isNextButtonEnabled: store.isNextButtonEnabled,
-                        onBack: { store.send(.view(.backButtonTapped)) },
-                        onNext: { store.send(.view(.nextButtonTapped)) }
+                        onBack: { send(.backButtonTapped) },
+                        onNext: { send(.nextButtonTapped) }
                     )
                     
                     VStack(spacing: 0) {
@@ -34,7 +35,7 @@ public struct CreateView: View {
                             picker: ImagePickerView(
                                 store: store.scope(
                                     state: \.picker,
-                                    action: \.internal.picker
+                                    action: \.picker
                                 ),
                                 label: {
                                     if store.selectedImages.isEmpty {
@@ -63,14 +64,16 @@ public struct CreateView: View {
                     .ignoresSafeArea(edges: .bottom)
                 }
             }
-            .navigationDestination(
-                item: $store.scope(state: \.itemDetails, action: \.internal.itemDetails)
-            ) { store in
-                ItemDetailsView(store: store)
-            }
             #if canImport(UIKit)
             .navigationBarHidden(true)
             #endif
+        } destination: { store in
+            switch store.case {
+            case let .itemDetails(store):
+                ItemDetailsView(store: store)
+            case let .collectible(store):
+                CollectibleView(store: store)
+            }
         }
     }
 }

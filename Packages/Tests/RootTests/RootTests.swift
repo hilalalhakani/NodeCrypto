@@ -87,7 +87,7 @@ struct RootTests {
             RootFeature()
         }
 
-        await store.send(.internal(.profile(.delegate(.menuButtonPressed)))) {
+        await store.send(.profile(.delegate(.menuButtonPressed))) {
             $0.showsProfileActionsList = true
         }
     }
@@ -105,16 +105,18 @@ struct RootTests {
 
     @Test func goHomeFromNotifications() async {
         let store = TestStore(initialState: RootFeature.State(selectedTab: .notifications)) { RootFeature() }
-        await store.send(.internal(.notifications(.delegate(.goHome)))) { $0.selectedTab = .home }
+        await store.send(.notifications(.delegate(.goHome))) { $0.selectedTab = .home }
     }
 
     @Test func completedListingOpensCreatedSectionAndSchedulesReload() async {
         var state = RootFeature.State()
         state.create = .init(pickerMode: .single)
         let store = TestStore(initialState: state) { RootFeature() }
-        await store.send(.internal(.create(.presented(.delegate(.listingCreated))))) {
+        await store.send(.create(.presented(.delegate(.listingCreated)))) {
             $0.create = nil
             $0.selectedTab = .profile
+        }
+        await store.receive(\.profile.listingCreated) {
             $0.profile.selectedTitle = "Created"
             $0.profile.refreshID = 1
         }
@@ -132,7 +134,7 @@ struct RootTests {
         var state = RootFeature.State(selectedTab: .search)
         state.create = .init(pickerMode: .multiple)
         let store = TestStore(initialState: state) { RootFeature() }
-        await store.send(.internal(.create(.dismiss))) { $0.create = nil }
+        await store.send(.create(.dismiss)) { $0.create = nil }
         #expect(store.state.selectedTab == .search)
     }
 
@@ -141,6 +143,7 @@ struct RootTests {
         state.profile.$user = Shared(value: nil)
         let store = TestStore(initialState: state) { RootFeature() }
         await store.send(.view(.editButtonPressed)) { $0.showsProfileActionsList = false }
+        await store.receive(\.profile.editButtonTapped)
         #expect(store.state.showsAddButton)
 
         let signedIn = RootFeature.State(showsProfileActionsList: true, selectedTab: .profile)
@@ -148,10 +151,12 @@ struct RootTests {
         let signedInStore = TestStore(initialState: signedIn) { RootFeature() }
         await signedInStore.send(.view(.editButtonPressed)) {
             $0.showsProfileActionsList = false
+        }
+        await signedInStore.receive(\.profile.editButtonTapped) {
             $0.profile.editProfile = .init(user: .mock1)
         }
         #expect(!signedInStore.state.showsAddButton)
-        await signedInStore.send(.internal(.profile(.internal(.editProfile(.dismiss))))) {
+        await signedInStore.send(.profile(.editProfile(.dismiss))) {
             $0.profile.editProfile = nil
         }
         #expect(signedInStore.state.showsAddButton)

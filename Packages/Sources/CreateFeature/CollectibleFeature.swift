@@ -2,7 +2,6 @@ import APIClient
 import ComposableArchitecture
 import Foundation
 import SharedModels
-import TCAHelpers
 
 @Reducer
 public struct CollectibleFeature: Sendable {
@@ -37,7 +36,7 @@ public struct CollectibleFeature: Sendable {
         public var collections: [CollectionItem] { Self.featured + customCollections }
 
         public var selectedCollectionId: String?
-        public var newCollectionName: String?
+        @Presents public var collectionForm: CollectionForm.State?
         public var isSaving = false
         @Presents public var alert: AlertState<Never>?
         public let draft: ListingDraft?
@@ -49,33 +48,47 @@ public struct CollectibleFeature: Sendable {
         }
     }
 
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
-
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case backButtonTapped
-        case createCollectionTapped
-        case collectionNameChanged(String)
-        case confirmCollection
-        case cancelCollection
-        case collectionTapped(String)
-        case uploadItemTapped
-    }
-
-    @CasePathable
-    public enum InternalAction: Sendable {
-        case saved
-        case saveFailed
+    public enum Action: ViewAction, Sendable {
         case alert(PresentationAction<Never>)
+        case collectionForm(PresentationAction<CollectionForm.Action>)
+        case saveResponse(Result<Void, any Error>)
+        case view(View)
+        case delegate(Delegate)
+
+        @CasePathable
+        public enum View: Sendable {
+            case backButtonTapped
+            case createCollectionTapped
+            case confirmCollection
+            case cancelCollection
+            case collectionTapped(String)
+            case uploadItemTapped
+        }
+
+        @CasePathable
+        public enum Delegate: Sendable {
+            case listingCreated
+        }
     }
 
-    @CasePathable
-    public enum DelegateAction: Sendable { case listingCreated }
+    @Reducer
+    public struct CollectionForm: Sendable {
+        @ObservableState
+        public struct State: Equatable, Sendable {
+            public var name = ""
+            var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+            public init() {}
+        }
+
+        public enum Action: BindableAction, Sendable {
+            case binding(BindingAction<State>)
+        }
+
+        public var body: some ReducerOf<Self> {
+            BindingReducer()
+        }
+    }
 
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -85,14 +98,11 @@ public struct CollectibleFeature: Sendable {
                 return .run { _ in await dismiss() }
 
             case .view(.createCollectionTapped):
-                state.newCollectionName = ""
-
-            case let .view(.collectionNameChanged(name)):
-                guard state.newCollectionName != nil else { return .none }
-                state.newCollectionName = name
+                guard !state.isSaving, state.collectionForm == nil else { return .none }
+                state.collectionForm = .init()
 
             case .view(.confirmCollection):
-                guard let name = state.newCollectionName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                guard let name = state.collectionForm?.trimmedName,
                       !name.isEmpty else { return .none }
                 if let existing = state.collections.first(where: { $0.title.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
                     state.selectedCollectionId = existing.id
@@ -101,10 +111,10 @@ public struct CollectibleFeature: Sendable {
                     state.$customCollections.withLock { $0.append(collection) }
                     state.selectedCollectionId = collection.id
                 }
-                state.newCollectionName = nil
+                state.collectionForm = nil
 
             case .view(.cancelCollection):
-                state.newCollectionName = nil
+                state.collectionForm = nil
 
             case let .view(.collectionTapped(id)):
                 guard !state.isSaving, state.collections.contains(where: { $0.id == id }) else { return .none }
@@ -117,26 +127,26 @@ public struct CollectibleFeature: Sendable {
                 state.isSaving = true
                 draft.collectionID = collectionID
                 return .run { [draft, images = state.imageData] send in
-                    try await createListing(draft, images)
-                    await send(.internal(.saved))
-                } catch: { _, send in
-                    await send(.internal(.saveFailed))
+                    await send(.saveResponse(Result { try await createListing(draft, images) }))
                 }
 
-            case .internal(.saved):
+            case .saveResponse(.success):
                 state.isSaving = false
                 return .send(.delegate(.listingCreated))
 
-            case .internal(.saveFailed):
+            case .saveResponse(.failure):
                 state.isSaving = false
                 state.alert = .saveFailed
 
-            case .delegate, .internal(.alert):
+            case .alert, .collectionForm, .delegate:
                 break
             }
             return .none
         }
-        .ifLet(\.$alert, action: \.internal.alert)
+        .ifLet(\.$alert, action: \.alert)
+        .ifLet(\.$collectionForm, action: \.collectionForm) {
+            CollectionForm()
+        }
     }
 }
 

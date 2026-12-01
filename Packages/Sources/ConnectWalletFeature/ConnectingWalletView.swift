@@ -4,11 +4,11 @@ import ComposableArchitecture
 import SharedModels
 import StyleGuide
 import SwiftUI
-import TCAHelpers
 
 @Reducer
 public struct ConnectingWalletViewReducer: Sendable {
     @Dependency(\.apiClient.connectWallet.connectWallet) var connectWallet
+    @Dependency(\.dismiss) var dismiss
     private enum CancelID { case connection }
 
     public init() {}
@@ -17,85 +17,78 @@ public struct ConnectingWalletViewReducer: Sendable {
     public struct State: Equatable, Sendable {
         let wallet: WalletType
         @Shared(.user) public var user
-        @Presents public var alert: AlertState<InternalAction.Alert>?
+        @Presents public var alert: AlertState<Action.Alert>?
 
         public init(wallet: WalletType) {
             self.wallet = wallet
         }
     }
 
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
-
-    @CasePathable
-    public enum InternalAction: Sendable {
-        case onConnectWallet(Result<User, Error>)
+    public enum Action: ViewAction, Sendable {
         case alert(PresentationAction<Alert>)
+        case connectionResponse(Result<User, any Error>)
+        case view(View)
+        case delegate(Delegate)
 
         public enum Alert: Sendable {
             case dismissAlert
         }
-    }
 
-    @CasePathable
-    public enum DelegateAction: Sendable {
-        case backButtonPressed
-        case alertDismissed
-    }
+        @CasePathable
+        public enum View: Sendable {
+            case task
+            case backButtonPressed
+        }
 
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case onAppear
-        case backButtonPressed
+        @CasePathable
+        public enum Delegate: Sendable {
+            case connected
+        }
     }
 
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case .view(.onAppear):
+            case .view(.task):
                 return .run { [wallet = state.wallet] send in
                     let user = try await connectWallet(wallet)
                     try Task.checkCancellation()
-                    await send(.internal(.onConnectWallet(.success(user))))
+                    await send(.connectionResponse(.success(user)))
                 } catch: { error, send in
-                    await send(.internal(.onConnectWallet(.failure(error))))
+                    await send(.connectionResponse(.failure(error)))
                 }
                 .cancellable(id: CancelID.connection, cancelInFlight: true)
 
             case .view(.backButtonPressed):
                 return .concatenate(
                     .cancel(id: CancelID.connection),
-                    .send(.delegate(.backButtonPressed))
+                    .run { _ in await dismiss() }
                 )
 
-            case let .internal(.onConnectWallet(.success(user))):
+            case let .connectionResponse(.success(user)):
                 state.$user.withLock { $0 = user }
-                return .none
+                return .send(.delegate(.connected))
 
-            case .internal(.onConnectWallet(.failure)):
+            case .connectionResponse(.failure):
                 state.alert = .couldNotOpenWallet
                 return .none
 
-            case .internal(.alert(.presented(.dismissAlert))), .internal(.alert(.dismiss)):
-                return .send(.delegate(.alertDismissed))
+            case .alert(.presented(.dismissAlert)), .alert(.dismiss):
+                return .run { _ in await dismiss() }
 
             case .delegate:
                 return .none
             }
         }
-        .ifLet(\.$alert, action: \.internal.alert)
+        .ifLet(\.$alert, action: \.alert)
     }
 }
 
-// MARK: - ConnectingWalletView
+@ViewAction(for: ConnectingWalletViewReducer.self)
 public struct ConnectingWalletView: View {
 
   // MARK: - Properties
-  @Bindable var store: StoreOf<ConnectingWalletViewReducer>
+  @Bindable public var store: StoreOf<ConnectingWalletViewReducer>
 
   // MARK: - Initialization
   public init(store: StoreOf<ConnectingWalletViewReducer>) {
@@ -130,20 +123,20 @@ public struct ConnectingWalletView: View {
         #if os(iOS)
           ToolbarItem(placement: .navigationBarLeading) {
             CancelButton(action: {
-              store.send(.view(.backButtonPressed))
+              send(.backButtonPressed)
             })
           }
         #elseif os(macOS)
           ToolbarItem(placement: .cancellationAction) {
             CancelButton(action: {
-              store.send(.view(.backButtonPressed))
+              send(.backButtonPressed)
             })
           }
         #endif
       }
-      .alert($store.scope(state: \.alert, action: \.internal.alert))
+      .alert($store.scope(\.alert, action: \.alert))
       .task {
-          await store.send(.view(.onAppear)).finish()
+          await send(.task).finish()
       }
   }
 }
@@ -172,7 +165,7 @@ struct CancelButton: View {
   )
 }
 
-extension AlertState where Action == ConnectingWalletViewReducer.InternalAction.Alert {
+extension AlertState where Action == ConnectingWalletViewReducer.Action.Alert {
     public static let couldNotOpenWallet = Self {
         TextState("Unable to open the local wallet", bundle: .module)
     } actions: {

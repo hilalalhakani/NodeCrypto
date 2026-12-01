@@ -19,8 +19,8 @@ struct NotificationsFeatureTests {
             $0.apiClient.profile.getNotifications = { notifications }
         }
 
-        await store.send(.view(.onAppear))
-        await store.receive(\.internal.onGetNotifications.success) {
+        await store.send(.view(.task))
+        await store.receive(\.notificationsResponse.success) {
             $0.itemsState = .loaded
             $0.notifications = .init(uniqueElements: notifications)
         }
@@ -34,8 +34,8 @@ struct NotificationsFeatureTests {
             $0.apiClient.profile.getNotifications = { [] }
         }
 
-        await store.send(.view(.onAppear))
-        await store.receive(\.internal.onGetNotifications.success) {
+        await store.send(.view(.task))
+        await store.receive(\.notificationsResponse.success) {
             $0.itemsState = .empty
             $0.notifications = []
         }
@@ -49,13 +49,13 @@ struct NotificationsFeatureTests {
             $0.apiClient.profile.getNotifications = { throw URLError(.badServerResponse) }
         }
 
-        await store.send(.view(.onAppear))
-        await store.receive(\.internal.onGetNotifications.failure) {
+        await store.send(.view(.task))
+        await store.receive(\.notificationsResponse.failure) {
             $0.itemsState = .failed
         }
         store.dependencies.apiClient.profile.getNotifications = { [] }
         await store.send(.view(.retryButtonTapped)) { $0.itemsState = .loading }
-        await store.receive(\.internal.onGetNotifications.success) { $0.itemsState = .empty }
+        await store.receive(\.notificationsResponse.success) { $0.itemsState = .empty }
     }
 
     @Test func followToggleRequiresAnExistingSender() async {

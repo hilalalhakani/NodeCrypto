@@ -21,14 +21,14 @@ struct CreatorFollowingTests {
         }
 
         #expect(store.state.notifications.isFollowing(note))
-        await store.send(.internal(.home(.view(.allCreatorsButtonTapped)))) {
-            $0.home.allCreatorsState = .init(creators: [creator])
+        await store.send(.home(.view(.allCreatorsButtonTapped))) {
+            $0.home.destination = .allCreators(.init(creators: [creator]))
         }
-        await store.send(.internal(.notifications(.view(.followButtonTapped(creator.id))))) {
+        await store.send(.notifications(.view(.followButtonTapped(creator.id)))) {
             $0.notifications.$followOverrides.withLock { $0[creator.id] = false }
         }
-        #expect(store.state.home.allCreatorsState?.isFollowing(creator) == false)
-        await store.send(\.internal.home.internal.allCreatorsAction.presented.view, .followButtonTapped(creator)) {
+        #expect(store.state.home.destination?.allCreators?.isFollowing(creator) == false)
+        await store.send(\.home.destination.allCreators.followButtonTapped, creator.id) {
             $0.notifications.$followOverrides.withLock { $0[creator.id] = true }
         }
         #expect(store.state.notifications.isFollowing(note))

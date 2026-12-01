@@ -3,9 +3,10 @@ import StyleGuide
 import SwiftUI
 import SharedViews
 
+@ViewAction(for: CollectibleFeature.self)
 public struct CollectibleView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<CollectibleFeature>
+    @Bindable public var store: StoreOf<CollectibleFeature>
 
     // MARK: - Initialization
     public init(store: StoreOf<CollectibleFeature>) {
@@ -25,18 +26,24 @@ public struct CollectibleView: View {
 
             VStack(spacing: 0) {
                 CollectibleTopBar(
-                    onBack: { store.send(.view(.backButtonTapped)) }
+                    onBack: { send(.backButtonTapped) }
                 )
 
                 BottomSheetBackground(cornerRadius: 32) {
-                    CollectibleGridContent(store: store, columns: columns)
+                    CollectibleGridContent(
+                        collections: store.collections,
+                        selectedCollectionID: store.selectedCollectionId,
+                        columns: columns,
+                        onCreate: { send(.createCollectionTapped) },
+                        onSelect: { send(.collectionTapped($0)) }
+                    )
                 }
             }
 
             VStack {
                 Spacer()
                 Button {
-                    store.send(.view(.uploadItemTapped))
+                    send(.uploadItemTapped)
                 } label: {
                     HStack {
                         if store.isSaving { ProgressView().tint(.white) }
@@ -57,26 +64,20 @@ public struct CollectibleView: View {
         }
         .disabled(store.isSaving)
         .interactiveDismissDisabled(store.isSaving)
-        .alert($store.scope(state: \.alert, action: \.internal.alert))
-        .sheet(isPresented: Binding(
-            get: { store.newCollectionName != nil },
-            set: { if !$0 { store.send(.view(.cancelCollection)) } }
-        )) {
+        .alert($store.scope(\.alert, action: \.alert))
+        .sheet(item: $store.scope(\.collectionForm, action: \.collectionForm)) { store in
+            @Bindable var form = store
             VStack(spacing: 16) {
                 Text("New collection", bundle: .module).font(.headline)
-                TextField(
-                    String(localized: "Collection name", bundle: .module),
-                    text: Binding(
-                        get: { store.newCollectionName ?? "" },
-                        set: { store.send(.view(.collectionNameChanged($0))) }
-                    )
-                )
+                TextField(text: $form.name) {
+                    Text("Collection name", bundle: .module)
+                }
                 .textFieldStyle(.roundedBorder)
                 HStack {
-                    Button { store.send(.view(.cancelCollection)) } label: { Text("Cancel", bundle: .module) }
-                    Button { store.send(.view(.confirmCollection)) } label: { Text("Create", bundle: .module) }
+                    Button { send(.cancelCollection) } label: { Text("Cancel", bundle: .module) }
+                    Button { send(.confirmCollection) } label: { Text("Create", bundle: .module) }
                         .buttonStyle(.borderedProminent)
-                        .disabled(store.newCollectionName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
+                        .disabled(form.trimmedName.isEmpty)
                 }
             }
             .padding()
@@ -91,8 +92,11 @@ public struct CollectibleView: View {
 // MARK: - Subviews
 
 struct CollectibleGridContent: View {
-    @Bindable var store: StoreOf<CollectibleFeature>
+    let collections: [CollectibleFeature.CollectionItem]
+    let selectedCollectionID: String?
     let columns: [GridItem]
+    let onCreate: () -> Void
+    let onSelect: (String) -> Void
     
     var body: some View {
         VStack(alignment: .leading, spacing: 32) {
@@ -109,16 +113,14 @@ struct CollectibleGridContent: View {
             createCollectionButton
             
             // Collection Items
-            ForEach(store.collections) { item in
+            ForEach(collections) { item in
                 collectionButton(for: item)
             }
         }
     }
 
     private var createCollectionButton: some View {
-        Button {
-            store.send(.view(.createCollectionTapped))
-        } label: {
+        Button(action: onCreate) {
             CreateCollectionCell()
         }
         .buttonStyle(.plain)
@@ -126,11 +128,11 @@ struct CollectibleGridContent: View {
 
     private func collectionButton(for item: CollectibleFeature.CollectionItem) -> some View {
         Button {
-                store.send(.view(.collectionTapped(item.id)))
+            onSelect(item.id)
         } label: {
             CollectionCell(
                 item: item,
-                isSelected: store.selectedCollectionId == item.id
+                isSelected: selectedCollectionID == item.id
             )
         }
         .buttonStyle(.plain)

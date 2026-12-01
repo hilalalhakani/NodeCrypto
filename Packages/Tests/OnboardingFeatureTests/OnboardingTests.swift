@@ -1,6 +1,6 @@
 import ComposableArchitecture
 import OnboardingFeature
-import TCAHelpers
+import AnalyticsClient
 import Testing
 
 @MainActor
@@ -9,16 +9,16 @@ struct OnboardingTests {
     func stepperStopsAtBothEnds() async {
         let store = TestStore(initialState: OnboardingFeature.State()) { OnboardingFeature() }
 
-        await store.send(\.view.onboardingStepper.view.onBackwardButtonPress)
+        await store.send(\.onboardingStepper.onBackwardButtonPress)
         for step in [OnboardingStep.step2, .step3, .step4] {
-            await store.send(\.view.onboardingStepper.view.onForwardButtonPress) {
+            await store.send(\.onboardingStepper.onForwardButtonPress) {
                 $0.onboardingStepper.currentStep = step
             }
         }
         #expect(store.state.onboardingStepper.forwardButtonDisabled)
-        await store.send(\.view.onboardingStepper.view.onForwardButtonPress)
+        await store.send(\.onboardingStepper.onForwardButtonPress)
         for step in [OnboardingStep.step3, .step2, .step1] {
-            await store.send(\.view.onboardingStepper.view.onBackwardButtonPress) {
+            await store.send(\.onboardingStepper.onBackwardButtonPress) {
                 $0.onboardingStepper.currentStep = step
             }
         }

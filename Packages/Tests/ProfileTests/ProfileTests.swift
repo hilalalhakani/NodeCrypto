@@ -17,8 +17,8 @@ struct ProfileFeatureReducerTests {
             $0.apiClient.profile.getLikedNFT = { [nft] }
             $0.apiClient.profile.getCreatedNFT = { [nft] }
         }
-        await store.send(.view(.onAppear))
-        await store.receive(\.internal.contentLoaded) {
+        await store.send(.view(.task))
+        await store.receive(\.contentLoaded) {
             $0.nfts = [nft]
             $0.aboutMeItems = [about]
             $0.likedNfts = [nft]
@@ -38,28 +38,28 @@ struct ProfileFeatureReducerTests {
             $0.apiClient.profile.getSavedNFT = { throw URLError(.timedOut) }
             $0.apiClient.profile.getLikedNFT = { [new] }
         }
-        await store.send(.view(.onAppear))
-        await store.receive(\.internal.contentLoaded) {
+        await store.send(.view(.task))
+        await store.receive(\.contentLoaded) {
             $0.likedNfts = [new]
             $0.loadFailed = true
         }
         store.dependencies.apiClient.profile.getSavedNFT = { [new] }
-        await store.send(.view(.onAppear)) { $0.loadFailed = false }
-        await store.receive(\.internal.contentLoaded) { $0.nfts = [new] }
+        await store.send(.view(.task)) { $0.loadFailed = false }
+        await store.receive(\.contentLoaded) { $0.nfts = [new] }
     }
 
     @Test func selectsOnlyKnownSections() async {
         let store = TestStore(initialState: ProfileFeatureReducer.State()) { ProfileFeatureReducer() }
-        await store.send(.internal(.onSelectedTitleChange("about Me"))) { $0.selectedTitle = "About me" }
-        await store.send(.internal(.onSelectedTitleChange("Unknown")))
+        await store.send(.view(.selectedTitleChanged("about Me"))) { $0.selectedTitle = "About me" }
+        await store.send(.view(.selectedTitleChanged("Unknown")))
     }
 
     @Test func staleCoverResultNeverChangesAnotherUser() async {
         let initial = ProfileFeatureReducer.State()
         initial.$user = Shared(value: .mock1)
         let store = TestStore(initialState: initial) { ProfileFeatureReducer() }
-        await store.send(.internal(.coverSaved(userID: "another-user", .success("stale-image"))))
-        await store.send(.internal(.coverSaved(userID: User.mock1.id, .success("current-image")))) {
+        await store.send(.coverSaved(userID: "another-user", .success("stale-image")))
+        await store.send(.coverSaved(userID: User.mock1.id, .success("current-image"))) {
             $0.$user.withLock { $0?.coverImage = "current-image" }
         }
         await store.send(.view(.removeCover)) {
@@ -77,7 +77,7 @@ struct ProfileFeatureReducerTests {
         let store = TestStore(initialState: initial) { ProfileFeatureReducer() }
         var edited = User.mock1
         edited.fullName = "Edited name"
-        await store.send(.internal(.editProfile(.presented(.delegate(.saved(edited)))))) {
+        await store.send(.editProfile(.presented(.delegate(.saved(edited))))) {
             $0.$user.withLock { $0?.fullName = "Edited name" }
         }
         #expect(store.state.user?.coverImage == "updated-cover")

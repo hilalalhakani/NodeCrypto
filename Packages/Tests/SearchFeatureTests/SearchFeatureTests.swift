@@ -13,21 +13,21 @@ struct SearchFeatureTests {
         } withDependencies: {
             $0.apiClient.home.getNFTS = { items + [.mock1] }
         }
-        await store.send(.view(.onAppear))
-        await store.receive(\.internal.onGetNFTResponse.success) {
+        await store.send(.view(.task))
+        await store.receive(\.catalogResponse.success) {
             $0.searchResults = .init(uniqueElements: items)
             $0.isLoading = false
         }
 
-        await store.send(.searchBar(.internal(.queryChanged("  SUNset ")))) {
-            $0.searchBar.searchText = "  SUNset "
+        await store.send(\.view.searchTextChanged, "  SUNset ") {
+            $0.searchText = "  SUNset "
         }
         #expect(store.state.matchingItems == [.mock2])
-        await store.send(.searchBar(.internal(.queryChanged("alpha")))) { $0.searchBar.searchText = "alpha" }
+        await store.send(\.view.searchTextChanged, "alpha") { $0.searchText = "alpha" }
         #expect(store.state.matchingItems == [.mock1])
-        await store.send(.searchBar(.internal(.queryChanged("absent")))) { $0.searchBar.searchText = "absent" }
+        await store.send(\.view.searchTextChanged, "absent") { $0.searchText = "absent" }
         #expect(store.state.matchingItems.isEmpty)
-        await store.send(.searchBar(.view(.clearSearchTextTapped))) { $0.searchBar.searchText = "" }
+        await store.send(.view(.searchTextChanged(""))) { $0.searchText = "" }
         #expect(!store.state.isSearching)
     }
 
@@ -35,13 +35,12 @@ struct SearchFeatureTests {
         let store = TestStore(initialState: SearchFeatureReducer.State(searchHistory: ["bitcoin", "ETH"])) {
             SearchFeatureReducer()
         }
-        await store.send(.searchBar(.internal(.queryChanged("  ")))) { $0.searchBar.searchText = "  " }
-        await store.send(.searchBar(.view(.searchButtonTapped)))
+        await store.send(\.view.searchTextChanged, "  ") { $0.searchText = "  " }
+        await store.send(.view(.searchSubmitted))
         #expect(!store.state.isSearching)
-        await store.send(.searchBar(.internal(.queryChanged(" Bitcoin ")))) { $0.searchBar.searchText = " Bitcoin " }
-        await store.send(.searchBar(.view(.searchButtonTapped)))
-        await store.receive(\.searchBar.delegate.searchSubmitted) { $0.searchHistory = ["ETH", "Bitcoin"] }
-        await store.send(.view(.historyItemTapped("ETH"))) { $0.searchBar.searchText = "ETH" }
+        await store.send(\.view.searchTextChanged, " Bitcoin ") { $0.searchText = " Bitcoin " }
+        await store.send(\.view.searchSubmitted) { $0.searchHistory = ["ETH", "Bitcoin"] }
+        await store.send(.view(.historyItemTapped("ETH"))) { $0.searchText = "ETH" }
         await store.send(.view(.clearSearchHistory)) { $0.searchHistory = [] }
     }
 
@@ -51,8 +50,8 @@ struct SearchFeatureTests {
         } withDependencies: {
             $0.apiClient.home.getNFTS = { throw URLError(.cannotLoadFromNetwork) }
         }
-        await store.send(.view(.onAppear))
-        await store.receive(\.internal.onGetNFTResponse.failure) {
+        await store.send(.view(.task))
+        await store.receive(\.catalogResponse.failure) {
             $0.isLoading = false
             $0.loadFailed = true
         }
@@ -61,10 +60,10 @@ struct SearchFeatureTests {
             $0.loadFailed = false
             $0.isLoading = true
         }
-        await store.receive(\.internal.onGetNFTResponse.success) { $0.isLoading = false }
+        await store.receive(\.catalogResponse.success) { $0.isLoading = false }
         store.dependencies.apiClient.home.getNFTS = { [.mock1] }
-        await store.send(.view(.onAppear)) { $0.isLoading = true }
-        await store.receive(\.internal.onGetNFTResponse.success) {
+        await store.send(.view(.task)) { $0.isLoading = true }
+        await store.receive(\.catalogResponse.success) {
             $0.searchResults = [.mock1]
             $0.isLoading = false
         }

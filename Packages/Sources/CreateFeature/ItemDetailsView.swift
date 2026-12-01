@@ -1,12 +1,12 @@
 import ComposableArchitecture
 import StyleGuide
 import SwiftUI
-import TCAHelpers
 import SharedViews
 
+@ViewAction(for: ItemDetailsFeature.self)
 public struct ItemDetailsView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<ItemDetailsFeature>
+    @Bindable public var store: StoreOf<ItemDetailsFeature>
 
     enum Field: Hashable {
         case label, description, price
@@ -31,8 +31,8 @@ public struct ItemDetailsView: View {
             VStack(spacing: 0) {
                 ItemDetailsTopBar(
                     canContinue: store.canContinue,
-                    onBack: { store.send(.view(.backButtonTapped)) },
-                    onNext: { store.send(.view(.nextButtonTapped)) }
+                    onBack: { send(.backButtonTapped) },
+                    onNext: { send(.nextButtonTapped) }
                 )
 
                 BottomSheetBackground(cornerRadius: 32) {
@@ -40,45 +40,38 @@ public struct ItemDetailsView: View {
                         ItemDetailsHeader()
                         
                         LabelFieldSection(
-                            text: $store.label.sending(\.view.labelChanged),
+                            text: $store.label,
                             focusedField: $focusedField
                         )
                         
                         DescriptionFieldSection(
-                            text: $store.description.sending(\.view.descriptionChanged),
+                            text: $store.description,
                             focusedField: $focusedField
                         )
                         
                         PriceTypeSelector(
                             isFixedPrice: store.isFixedPrice,
-                            onFixedPrice: { store.send(.view(.fixedPriceTapped)) },
-                            onLiveAuction: { store.send(.view(.liveAuctionTapped)) }
+                            onFixedPrice: { send(.fixedPriceTapped) },
+                            onLiveAuction: { send(.liveAuctionTapped) }
                         )
                         
                         PricingGridSection(
                             isFixedPrice: store.isFixedPrice,
-                            price: $store.price.sending(\.view.priceChanged),
-                            currency: store.currency,
-                            royalties: store.royalties,
-                            onCurrencyChange: { store.send(.view(.currencyChanged($0))) },
-                            onRoyaltiesChange: { store.send(.view(.royaltiesChanged($0))) },
+                            price: $store.price,
+                            currency: $store.currency,
+                            royalties: $store.royalties,
                             focusedField: $focusedField
                         )
                         
                         TogglesSection(
-                            isUnlockOncePurchased: $store.isUnlockOncePurchased.sending(\.view.unlockOncePurchasedChanged),
-                            isPutOnSale: $store.isPutOnSale.sending(\.view.putOnSaleChanged)
+                            isUnlockOncePurchased: $store.isUnlockOncePurchased,
+                            isPutOnSale: $store.isPutOnSale
                         )
                     }
                     .padding(24)
                     .scrollDismissesKeyboard(.interactively)
                 }
             }
-        }
-        .navigationDestination(
-            item: $store.scope(state: \.collectible, action: \.internal.collectible)
-        ) { store in
-            CollectibleView(store: store)
         }
         #if canImport(UIKit)
         .navigationBarHidden(true)
@@ -234,10 +227,8 @@ struct PriceTypeSelector: View {
 struct PricingGridSection: View {
     let isFixedPrice: Bool
     @Binding var price: String
-    let currency: String
-    let royalties: String
-    let onCurrencyChange: (String) -> Void
-    let onRoyaltiesChange: (String) -> Void
+    @Binding var currency: String
+    @Binding var royalties: String
     @FocusState.Binding var focusedField: ItemDetailsView.Field?
 
     var body: some View {
@@ -258,12 +249,12 @@ struct PricingGridSection: View {
                         .layoutPriority(0)
                     
                     Menu {
-                        Button(action: { onCurrencyChange("ETH") }) { Text("Ethereum") }
-                        Button(action: { onCurrencyChange("BTC") }) { Text("Bitcoin") }
-                        Button(action: { onCurrencyChange("LTC") }) { Text("Litecoin") }
-                        Button(action: { onCurrencyChange("SOL") }) { Text("Solana") }
-                        Button(action: { onCurrencyChange("USDC") }) { Text("USDC") }
-                        Button(action: { onCurrencyChange("USDT") }) { Text("Tether") }
+                        Button(action: { currency = "ETH" }) { Text("Ethereum") }
+                        Button(action: { currency = "BTC" }) { Text("Bitcoin") }
+                        Button(action: { currency = "LTC" }) { Text("Litecoin") }
+                        Button(action: { currency = "SOL" }) { Text("Solana") }
+                        Button(action: { currency = "USDC" }) { Text("USDC") }
+                        Button(action: { currency = "USDT" }) { Text("Tether") }
                     } label: {
                         HStack(spacing: 4) {
                             if currency == "ETH" {
@@ -297,12 +288,12 @@ struct PricingGridSection: View {
                     .foregroundColor(.neutral5)
                 
                 Menu {
-                    Button("0%", action: { onRoyaltiesChange("0") })
-                    Button("5%", action: { onRoyaltiesChange("5") })
-                    Button("10%", action: { onRoyaltiesChange("10") })
-                    Button("15%", action: { onRoyaltiesChange("15") })
-                    Button("20%", action: { onRoyaltiesChange("20") })
-                    Button("25%", action: { onRoyaltiesChange("25") })
+                    Button("0%", action: { royalties = "0" })
+                    Button("5%", action: { royalties = "5" })
+                    Button("10%", action: { royalties = "10" })
+                    Button("15%", action: { royalties = "15" })
+                    Button("20%", action: { royalties = "20" })
+                    Button("25%", action: { royalties = "25" })
                 } label: {
                     HStack(spacing: 4) {
                         Text("\(royalties)%")

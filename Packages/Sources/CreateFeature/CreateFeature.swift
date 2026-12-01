@@ -2,7 +2,6 @@ import ComposableArchitecture
 import Foundation
 import SharedViews
 import SwiftUI
-import TCAHelpers
 
 @Reducer
 public struct CreateFeature: Sendable {
@@ -10,6 +9,12 @@ public struct CreateFeature: Sendable {
     @Dependency(\.uuid) var uuid
 
     public init() {}
+
+    @Reducer
+    public enum Path {
+        case itemDetails(ItemDetailsFeature)
+        case collectible(CollectibleFeature)
+    }
 
     public struct GalleryItem: Identifiable, Equatable, Sendable {
         public let id: UUID
@@ -21,101 +26,85 @@ public struct CreateFeature: Sendable {
             self.image = image
             self.data = data
         }
-
     }
 
     @ObservableState
     public struct State: Equatable, Sendable {
         public var picker: ImagesPicker.State
-        public var isNextButtonEnabled: Bool { !selectedImages.isEmpty && !picker.isLoading }
         public var selectedImages: [GalleryItem] = []
-        @Presents public var itemDetails: ItemDetailsFeature.State? = nil
+        public var path = StackState<Path.State>()
+
+        public var isNextButtonEnabled: Bool { !selectedImages.isEmpty && !picker.isLoading }
 
         public init(pickerMode: ImagesPicker.PickerMode) {
             self.picker = ImagesPicker.State(pickerMode: pickerMode)
         }
     }
 
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
-
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case nextButtonTapped
-        case backButtonTapped
-    }
-
-    @CasePathable
-    public enum InternalAction: Sendable {
+    public enum Action: ViewAction, Sendable {
+        case path(StackActionOf<Path>)
         case picker(ImagesPicker.Action)
-        case itemDetails(PresentationAction<ItemDetailsFeature.Action>)
-    }
+        case view(View)
+        case delegate(Delegate)
 
-    @CasePathable
-    public enum DelegateAction: Sendable {
-        case listingCreated
-        case imageSelected(Image?, Data?)
-        case multipleImagesSelected([(Image, Data)])
+        @CasePathable
+        public enum View: Sendable {
+            case nextButtonTapped
+            case backButtonTapped
+        }
+
+        @CasePathable
+        public enum Delegate: Sendable {
+            case listingCreated
+        }
     }
 
     public var body: some ReducerOf<Self> {
-        CombineReducers {
-            Scope(state: \.picker, action: \.internal.picker) {
-                ImagesPicker()
-            }
+        Scope(\.picker, action: \.picker) {
+            ImagesPicker()
+        }
+        Reduce { state, action in
+            switch action {
+            case .view(.nextButtonTapped):
+                guard state.isNextButtonEnabled, state.path.isEmpty else { return .none }
+                state.path.append(.itemDetails(.init()))
+                return .none
 
-            Reduce { state, action in
-                switch action {
-                case let .view(viewAction):
-                    switch viewAction {
-                    case .nextButtonTapped:
-                        guard state.isNextButtonEnabled, state.itemDetails == nil else { return .none }
-                        state.itemDetails = .init(imageData: state.selectedImages.map(\.data))
-                        return .none
+            case .view(.backButtonTapped):
+                return .run { _ in await dismiss() }
 
-                    case .backButtonTapped:
-                        return .run { _ in
-                            await self.dismiss()
-                        }
-                    }
+            case .picker(.delegate) where !state.path.isEmpty:
+                return .none
 
-                case let .internal(internalAction):
-                    switch internalAction {
-                    case let .picker(.delegate(.loadSingleImage(image, data))):
-                        guard let image, let data, !data.isEmpty else {
-                            state.selectedImages = []
-                            return .none
-                        }
-                        state.selectedImages = [GalleryItem(id: uuid(), image: image, data: data)]
-                        return .send(.delegate(.imageSelected(image, data)))
-
-                    case let .picker(.delegate(.loadMultipleImages(images))):
-                        let images = images.filter { !$0.1.isEmpty }
-                        let items = images.map { GalleryItem(id: self.uuid(), image: $0.0, data: $0.1) }
-                        state.selectedImages = items
-                        return .send(.delegate(.multipleImagesSelected(images)))
-
-                    case .picker:
-                        return .none
-
-                    case .itemDetails(.presented(.delegate(.listingCreated))):
-                        return .send(.delegate(.listingCreated))
-
-                    case .itemDetails:
-                        return .none
-                    }
-
-                case .delegate:
+            case let .picker(.delegate(.loadSingleImage(image, data))):
+                guard let image, let data, !data.isEmpty else {
+                    state.selectedImages = []
                     return .none
                 }
+                state.selectedImages = [GalleryItem(id: uuid(), image: image, data: data)]
+                return .none
+
+            case let .picker(.delegate(.loadMultipleImages(images))):
+                state.selectedImages = images.filter { !$0.1.isEmpty }.map { image, data in
+                    GalleryItem(id: uuid(), image: image, data: data)
+                }
+                return .none
+
+            case let .path(.element(id, .itemDetails(.delegate(.continueTapped(draft))))):
+                guard id == state.path.ids.last else { return .none }
+                state.path.append(.collectible(.init(draft: draft, imageData: state.selectedImages.map(\.data))))
+                return .none
+
+            case .path(.element(_, .collectible(.delegate(.listingCreated)))):
+                return .send(.delegate(.listingCreated))
+
+            case .path, .picker, .delegate:
+                return .none
             }
         }
-        .ifLet(\.$itemDetails, action: \.internal.itemDetails) {
-            ItemDetailsFeature()
-        }
+        .forEach(\.path, action: \.path)
     }
 }
+
+extension CreateFeature.Path.State: Equatable, Sendable {}
+extension CreateFeature.Path.Action: Sendable {}

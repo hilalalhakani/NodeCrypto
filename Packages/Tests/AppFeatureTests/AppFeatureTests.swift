@@ -1,3 +1,4 @@
+import APIClient
 import AppFeature
 import ComposableArchitecture
 import Foundation
@@ -12,39 +13,57 @@ struct AppFeatureTests {
         let keychain = KeychainManager.test()
         if isSignedIn { try keychain.set(JSONEncoder().encode(User.localAccount), .user) }
 
-        let store = TestStore(initialState: AppFeature.State()) {
-            AppFeature()
+        let store = TestStore(initialState: AppFeature.State.launch(.init())) {
+            AppFeature.body
         } withDependencies: {
             $0 = DependencyValues()
             $0.keychainManager = keychain
         }
 
-        let observation = await store.send(.view(.onAppear))
-        await store.receive(\.internal.sessionChanged, isSignedIn) {
-            $0.destination = isSignedIn ? .rootView(.init()) : .onboarding(.init())
+        await store.send(\.launch.task) {
+            $0 = isSignedIn ? .root(.init()) : .onboarding(.init())
         }
-        await observation.cancel()
-        await store.finish()
     }
 
-    @Test func onboardingOpensWalletAndSignOutReturnsToOnboarding() async {
-        let store = TestStore(initialState: AppFeature.State()) {
-            AppFeature()
+    @Test
+    func onboardingConnectsWalletAndSignOutReturnsToOnboarding() async {
+        let store = TestStore(initialState: AppFeature.State.onboarding(.init(currentStep: .step4))) {
+            AppFeature.body
+        } withDependencies: {
+            $0 = DependencyValues()
+            $0.keychainManager = .test()
+            $0.apiClient.connectWallet.connectWallet = { _ in .localAccount }
         }
 
-        await store.send(.internal(.sessionChanged(isSignedIn: false))) {
-            $0.destination = .onboarding(.init())
+        await store.send(\.onboarding.view.onGetStartedButtonPressed)
+        await store.receive(\.onboarding.delegate.onGetStartedButtonPressed) {
+            $0 = .connectWallet(.init())
         }
-        await store.send(\.internal.destination.onboarding.delegate.onGetStartedButtonPressed) {
-            $0.destination = .connectWallet(.init())
+        await store.send(\.connectWallet.view.onButtonSelect, .coinbase) {
+            $0.modify(\.connectWallet) { $0.selectedWallet = .coinbase }
         }
-        await store.send(.internal(.sessionChanged(isSignedIn: false)))
-        await store.send(.internal(.sessionChanged(isSignedIn: true))) {
-            $0.destination = .rootView(.init())
+        await store.send(\.connectWallet.view.openButtonPressed) {
+            $0.modify(\.connectWallet) {
+                $0.selectedWallet = nil
+                $0.connectWallet = .init(wallet: .coinbase)
+            }
         }
-        await store.send(.internal(.sessionChanged(isSignedIn: true)))
-        await store.send(.internal(.sessionChanged(isSignedIn: false))) {
-            $0.destination = .onboarding(.init())
+        await store.send(\.connectWallet.connectWallet.presented.view.task)
+        await store.receive(\.connectWallet.connectWallet.presented.connectionResponse.success) {
+            $0.modify(\.connectWallet) { $0.connectWallet?.$user.withLock { $0 = .localAccount } }
+        }
+        await store.receive(\.connectWallet.connectWallet.presented.delegate.connected)
+        await store.receive(\.connectWallet.delegate.connected) {
+            $0 = .root(.init())
+        }
+        #expect(store.state.root?.profile.user == .localAccount)
+
+        await store.send(\.root.profile.view.logout) {
+            $0.modify(\.root) { $0.profile.$user.withLock { $0 = nil } }
+        }
+        await store.receive(\.root.profile.delegate.signedOut)
+        await store.receive(\.root.delegate.signedOut) {
+            $0 = .onboarding(.init())
         }
     }
 }

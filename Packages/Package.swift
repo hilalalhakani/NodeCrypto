@@ -22,7 +22,7 @@ let package = Package(
         .library(name: "NotificationsFeature", targets: ["NotificationsFeature"]),
         .library(name: "ConnectWalletFeature", targets: ["ConnectWalletFeature"]),
         .library(name: "StyleGuide", targets: ["StyleGuide"]),
-        .library(name: "TCAHelpers", targets: ["TCAHelpers"]),
+        .library(name: "AnalyticsClient", targets: ["AnalyticsClient"]),
         .library(name: "SharedModels", targets: ["SharedModels"]),
         .library(name: "SharedViews", targets: ["SharedViews"]),
         .library(name: "AuthenticationClient", targets: ["AuthenticationClient"]),
@@ -48,7 +48,7 @@ let package = Package(
                 "SharedModels",
                 "Keychain",
                 "AuthenticationClient",
-                "TCAHelpers",
+                "AnalyticsClient",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 .product(name: "Dependencies", package: "swift-dependencies"),
             ],
@@ -58,6 +58,7 @@ let package = Package(
             name: "AppFeatureTests",
             dependencies: [
                 "AppFeature",
+                "APIClient",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 "SharedModels",
                 "Keychain",
@@ -73,7 +74,6 @@ let package = Package(
                 "SearchFeature",
                 "CreateFeature",
                 "StyleGuide",
-                "TCAHelpers",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 .product(name: "Dependencies", package: "swift-dependencies"),
             ],
@@ -93,7 +93,7 @@ let package = Package(
             name: "OnboardingFeature",
             dependencies: [
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
-                "TCAHelpers",
+                "AnalyticsClient",
                 "StyleGuide",
                 "SharedViews"
             ],
@@ -103,7 +103,7 @@ let package = Package(
             name: "OnboardingFeatureTests",
             dependencies: [
                 "OnboardingFeature",
-                "TCAHelpers",
+                "AnalyticsClient",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
             ]
         ),
@@ -113,7 +113,6 @@ let package = Package(
             dependencies: [
                 "APIClient",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
-                "TCAHelpers",
                 .product(name: "Dependencies", package: "swift-dependencies"),
                 "SharedModels",
                 "SharedViews",
@@ -140,7 +139,6 @@ let package = Package(
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 "StyleGuide",
                 "APIClient",
-                "TCAHelpers",
                 "SharedViews",
                 "SharedModels",
                 .product(name: "Dependencies", package: "swift-dependencies"),
@@ -164,7 +162,6 @@ let package = Package(
                 "APIClient",
                 "SharedViews",
                 "StyleGuide",
-                "TCAHelpers",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 "SharedModels",
                 .product(name: "Dependencies", package: "swift-dependencies"),
@@ -186,7 +183,6 @@ let package = Package(
             dependencies: [
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 "SharedViews",
-                "TCAHelpers",
                 "APIClient",
                 "SharedModels",
                 "StyleGuide",
@@ -209,7 +205,6 @@ let package = Package(
             name: "NotificationsFeature",
             dependencies: [
                 "APIClient",
-                "TCAHelpers",
                 "StyleGuide",
                 "SharedViews",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
@@ -233,7 +228,7 @@ let package = Package(
                 "APIClient",
                 "AuthenticationClient",
                 "StyleGuide",
-                "TCAHelpers",
+                "AnalyticsClient",
                 "SharedModels",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 .product(name: "Dependencies", package: "swift-dependencies"),
@@ -247,7 +242,7 @@ let package = Package(
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 "APIClient",
                 "AuthenticationClient",
-                "TCAHelpers",
+                "AnalyticsClient",
                 "SharedModels",
             ]
         ),
@@ -282,9 +277,9 @@ let package = Package(
         ),
 
         .target(
-            name: "TCAHelpers",
+            name: "AnalyticsClient",
             dependencies: [
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+                .product(name: "Dependencies", package: "swift-dependencies"),
             ]
         ),
 

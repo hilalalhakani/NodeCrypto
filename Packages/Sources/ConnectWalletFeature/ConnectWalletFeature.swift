@@ -2,118 +2,78 @@ import Foundation
 import StyleGuide
 import SwiftUI
 import ComposableArchitecture
-import TCAHelpers
+import AnalyticsClient
 import SharedModels
 
 @Reducer
 public struct ConnectWalletFeature: Sendable {
-  // MARK: - Initialization
-  public init() {}
+    @Dependency(\.analyticsClient.sendAnalytics) var sendAnalytics
 
-  // MARK: - State
-  @ObservableState
-  public struct State: Equatable, Sendable {
-    public var showPopup: Bool { selectedWallet != nil }
-    public var selectedWallet: WalletType? = .none
-    @Presents public var connectWallet: ConnectingWalletViewReducer.State?
     public init() {}
-  }
 
-  // MARK: - Action
-  @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-    case view(ViewAction)
-    case `internal`(InternalAction)
-    case delegate(DelegateAction)
-  }
+    @ObservableState
+    public struct State: Equatable, Sendable {
+        public var showPopup: Bool { selectedWallet != nil }
+        public var selectedWallet: WalletType?
+        @Presents public var connectWallet: ConnectingWalletViewReducer.State?
 
-  @CasePathable
-    public enum InternalAction: Sendable {
-    case connectWalletView(PresentationAction<ConnectingWalletViewReducer.Action>)
-  }
-
-  @CasePathable
-    public enum DelegateAction: Sendable {}
-
-  @CasePathable
-    public enum ViewAction: Sendable {
-    case onButtonSelect(WalletType)
-    case cancelButtonPressed
-    case openButtonPressed
-    case popConnectingWalletView
-  }
-
-  // MARK: - Reducer
-  public var body: some ReducerOf<Self> {
-
-    CombineReducers {
-
-      AnalyticsReducer { state, action in
-
-        switch action {
-
-        case .view(let viewAction):
-          switch viewAction {
-
-          case .onButtonSelect(let wallet):
-            return .event(name: "walletSelected", properties: ["wallet": wallet.rawValue])
-
-          default:
-            return .none
-          }
-
-        default:
-          return .none
-        }
-      }
-
-      NestedAction(\.view) { state, action in
-        switch action {
-        case .onButtonSelect(let wallet):
-          state.selectedWallet = wallet
-          return .none
-        case .cancelButtonPressed:
-          state.selectedWallet = nil
-          return .none
-        case .openButtonPressed:
-          guard let wallet = state.selectedWallet else { return .none }
-          state.selectedWallet = nil
-          state.connectWallet = .init(wallet: wallet)
-          return .none
-        case .popConnectingWalletView:
-          state.connectWallet = nil
-          return .none
-        }
-      }
-
-      NestedAction(\.internal) { state, action in
-
-        switch action {
-
-        case .connectWalletView(.presented(.delegate(.backButtonPressed))):
-          state.connectWallet = nil
-          return .none
-
-        case .connectWalletView(.presented(.delegate(.alertDismissed))):
-          state.connectWallet = nil
-          return .none
-
-        default:
-          return .none
-        }
-
-      }
+        public init() {}
     }
-    .ifLet(\.$connectWallet, action: \.internal.connectWalletView) {
-      ConnectingWalletViewReducer()
+
+    public enum Action: ViewAction, Sendable {
+        case connectWallet(PresentationAction<ConnectingWalletViewReducer.Action>)
+        case view(View)
+        case delegate(Delegate)
+
+        @CasePathable
+        public enum View: Sendable {
+            case onButtonSelect(WalletType)
+            case cancelButtonPressed
+            case openButtonPressed
+        }
+
+        @CasePathable
+        public enum Delegate: Sendable {
+            case connected
+        }
     }
-  }
+
+    public var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case let .view(.onButtonSelect(wallet)):
+                state.selectedWallet = wallet
+                return .run { _ in
+                    sendAnalytics(.event(name: "walletSelected", properties: ["wallet": wallet.rawValue]))
+                }
+
+            case .view(.cancelButtonPressed):
+                state.selectedWallet = nil
+                return .none
+
+            case .view(.openButtonPressed):
+                guard let wallet = state.selectedWallet, state.connectWallet == nil else { return .none }
+                state.selectedWallet = nil
+                state.connectWallet = .init(wallet: wallet)
+                return .none
+
+            case .connectWallet(.presented(.delegate(.connected))):
+                return .send(.delegate(.connected))
+
+            case .connectWallet, .delegate:
+                return .none
+            }
+        }
+        .ifLet(\.$connectWallet, action: \.connectWallet) {
+            ConnectingWalletViewReducer()
+        }
+    }
 }
 
-// MARK: - ConnectWalletView
+@ViewAction(for: ConnectWalletFeature.self)
 public struct ConnectWalletView: View {
   // MARK: - Properties
-  @Bindable var store: StoreOf<ConnectWalletFeature>
+  @Bindable public var store: StoreOf<ConnectWalletFeature>
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   // MARK: - Initialization
@@ -141,7 +101,7 @@ public struct ConnectWalletView: View {
 
           Spacer()
 
-          ListView(didSelectButton: { store.send(.view(.onButtonSelect($0)), animation: reduceMotion ? nil : .easeInOut) })
+          ListView(didSelectButton: { send(.onButtonSelect($0), animation: reduceMotion ? nil : .easeInOut) })
             .frame(height: 350)
             .padding(.horizontal, 20)
 
@@ -150,7 +110,7 @@ public struct ConnectWalletView: View {
         .padding(.vertical)
       }
       .navigationDestination(
-        item: $store.scope(state: \.connectWallet, action: \.internal.connectWalletView)
+        item: $store.scope(\.connectWallet, action: \.connectWallet)
       ) { store in
         ConnectingWalletView(store: store)
           .navigationBarBackButtonHidden(true)
@@ -159,10 +119,10 @@ public struct ConnectWalletView: View {
     .popup(
       isPresented: store.showPopup,
       confirmAction: {
-        store.send(.view(.openButtonPressed), animation: reduceMotion ? nil : .easeInOut)
+        send(.openButtonPressed, animation: reduceMotion ? nil : .easeInOut)
       },
       cancelAction: {
-        store.send(.view(.cancelButtonPressed), animation: reduceMotion ? nil : .easeInOut)
+        send(.cancelButtonPressed, animation: reduceMotion ? nil : .easeInOut)
       }
     )
   }

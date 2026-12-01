@@ -27,7 +27,7 @@ public struct ProfileActionsList: View {
                 }
             }
 
-            ImagePickerView(store: store.scope(state: \.coverPicker, action: \.internal.coverPicker)) {
+            ImagePickerView(store: store.scope(state: \.coverPicker, action: \.coverPicker)) {
                 Self.rowLabel("Replace cover", icon: "photo")
             }
 

@@ -10,13 +10,13 @@ struct EditProfileFeatureTests {
     @Test func savesTextAndSocialHandlesWithoutUploading() async {
         let store = TestStore(initialState: EditProfileFeature.State(user: .mock1)) { EditProfileFeature() }
 
-        await store.send(.internal(.didUpdateName("Ada "))) { $0.user.fullName = "Ada " }
-        await store.send(.internal(.didUpdateName("Ada Lovelace "))) { $0.user.fullName = "Ada Lovelace " }
-        await store.send(.internal(.didUpdateBio(" Notes "))) { $0.user.profileDescription = " Notes " }
-        await store.send(.internal(.didUpdateEmail(" contact@example.com "))) { $0.user.email = " contact@example.com " }
-        await store.send(.internal(.didUpdateTwitter("ada"))) { $0.user.twitterHandle = "ada" }
-        await store.send(.internal(.didUpdateInstagram("artist"))) { $0.user.instagramHandle = "artist" }
-        await store.send(.internal(.didUpdateTwitter(""))) { $0.user.twitterHandle = nil }
+        await store.send(.view(.binding(.set(\.user.fullName, "Ada ")))) { $0.user.fullName = "Ada " }
+        await store.send(.view(.binding(.set(\.user.fullName, "Ada Lovelace ")))) { $0.user.fullName = "Ada Lovelace " }
+        await store.send(.view(.binding(.set(\.user.profileDescription, " Notes ")))) { $0.user.profileDescription = " Notes " }
+        await store.send(.view(.binding(.set(\.user.email, " contact@example.com ")))) { $0.user.email = " contact@example.com " }
+        await store.send(.view(.binding(.set(\.twitterHandle, "ada")))) { $0.user.twitterHandle = "ada" }
+        await store.send(.view(.binding(.set(\.instagramHandle, "artist")))) { $0.user.instagramHandle = "artist" }
+        await store.send(.view(.binding(.set(\.twitterHandle, "")))) { $0.user.twitterHandle = nil }
 
         await store.send(.view(.submitButtonTapped)) {
             $0.user.fullName = "Ada Lovelace"
@@ -25,7 +25,7 @@ struct EditProfileFeatureTests {
             $0.isProfileSubmitted = true
         }
         await store.receive(\.delegate.saved, store.state.user)
-        await store.send(.internal(.didUpdateName("Ada"))) {
+        await store.send(.view(.binding(.set(\.user.fullName, "Ada")))) {
             $0.user.fullName = "Ada"
             $0.isProfileSubmitted = false
         }
@@ -41,13 +41,13 @@ struct EditProfileFeatureTests {
             $0.apiClient.imageUploader.uploadImage = { _ in throw SaveError.failed }
         }
 
-        await store.send(.internal(.imagePicker(.delegate(.loadSingleImage(image, data))))) {
+        await store.send(.imagePicker(.delegate(.loadSingleImage(image, data)))) {
             $0.userImageData = data
             $0.userImage = image
         }
 
         await store.send(.view(.submitButtonTapped)) { $0.isDisabled = true }
-        await store.receive(\.internal.imageUploadResponse.failure) {
+        await store.receive(\.imageUploadResponse.failure) {
             $0.isDisabled = false
             $0.alert = AlertState {
                 TextState("Couldn’t save image")
@@ -59,14 +59,14 @@ struct EditProfileFeatureTests {
         }
         #expect(!store.state.isProfileSubmitted)
         #expect(store.state.userImageData == data)
-        await store.send(.internal(.alert(.dismiss))) { $0.alert = nil }
+        await store.send(.alert(.dismiss)) { $0.alert = nil }
 
         store.dependencies.apiClient.imageUploader.uploadImage = { bytes in
             #expect(bytes == data)
             return savedImage
         }
         await store.send(.view(.submitButtonTapped)) { $0.isDisabled = true }
-        await store.receive(\.internal.imageUploadResponse.success, savedImage) {
+        await store.receive(\.imageUploadResponse.success, savedImage) {
             $0.user.profileImage = savedImage
             $0.userImageData = nil
             $0.userImage = nil
@@ -92,10 +92,10 @@ struct EditProfileFeatureTests {
         let store = TestStore(initialState: state) { EditProfileFeature() }
         await store.send(.view(.submitButtonTapped))
         await store.send(.view(.removeImageButtonTapped))
-        await store.send(.internal(.imagePicker(.selectedSinglePhoto(nil)))) {
+        await store.send(.imagePicker(.selectedSinglePhoto(nil))) {
             $0.imagePicker.isLoading = false
         }
-        await store.receive(\.internal.imagePicker.delegate) {
+        await store.receive(\.imagePicker.delegate) {
             $0.userImage = nil
             $0.userImageData = nil
         }
@@ -113,9 +113,9 @@ struct EditProfileFeatureTests {
             TextState("Are you sure you want to remove your profile image?")
         }
         await store.send(.view(.removeImageButtonTapped)) { $0.alert = alert }
-        await store.send(.internal(.alert(.presented(.dismissAlert)))) { $0.alert = nil }
+        await store.send(.alert(.presented(.dismissAlert))) { $0.alert = nil }
         await store.send(.view(.removeImageButtonTapped)) { $0.alert = alert }
-        await store.send(.internal(.alert(.presented(.confirmRemoveImage)))) {
+        await store.send(.alert(.presented(.confirmRemoveImage))) {
             $0.alert = nil
             $0.user.profileImage = ""
         }
