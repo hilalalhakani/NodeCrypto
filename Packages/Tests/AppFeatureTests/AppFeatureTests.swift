@@ -27,12 +27,16 @@ struct AppFeatureTests {
 
     @Test
     func onboardingConnectsWalletAndSignOutReturnsToOnboarding() async {
+        let clock = TestClock()
         let store = TestStore(initialState: AppFeature.State.onboarding(.init(currentStep: .step4))) {
             AppFeature.body
         } withDependencies: {
             $0 = DependencyValues()
             $0.keychainManager = .test()
-            $0.apiClient.connectWallet.connectWallet = { _ in .localAccount }
+            $0.apiClient.connectWallet.connectWallet = { _ in
+                try await clock.sleep(for: .seconds(1))
+                return .localAccount
+            }
         }
 
         await store.send(\.onboarding.view.onGetStartedButtonPressed)
@@ -48,7 +52,8 @@ struct AppFeatureTests {
                 $0.connectWallet = .init(wallet: .coinbase)
             }
         }
-        await store.send(\.connectWallet.connectWallet.presented.view.task)
+        await store.receive(\.connectWallet.connectWallet.presented.connect)
+        await clock.advance(by: .seconds(1))
         await store.receive(\.connectWallet.connectWallet.presented.connectionResponse.success) {
             $0.modify(\.connectWallet) { $0.connectWallet?.$user.withLock { $0 = .localAccount } }
         }

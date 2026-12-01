@@ -55,7 +55,7 @@ public struct ConnectWalletFeature: Sendable {
                 guard let wallet = state.selectedWallet, state.connectWallet == nil else { return .none }
                 state.selectedWallet = nil
                 state.connectWallet = .init(wallet: wallet)
-                return .none
+                return .send(.connectWallet(.presented(.connect)))
 
             case .connectWallet(.presented(.delegate(.connected))):
                 return .send(.delegate(.connected))

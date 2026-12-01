@@ -26,6 +26,7 @@ public struct ConnectingWalletViewReducer: Sendable {
 
     public enum Action: ViewAction, Sendable {
         case alert(PresentationAction<Alert>)
+        case connect
         case connectionResponse(Result<User, any Error>)
         case view(View)
         case delegate(Delegate)
@@ -36,7 +37,6 @@ public struct ConnectingWalletViewReducer: Sendable {
 
         @CasePathable
         public enum View: Sendable {
-            case task
             case backButtonPressed
         }
 
@@ -49,7 +49,7 @@ public struct ConnectingWalletViewReducer: Sendable {
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case .view(.task):
+            case .connect:
                 return .run { [wallet = state.wallet] send in
                     let user = try await connectWallet(wallet)
                     try Task.checkCancellation()
@@ -135,9 +135,6 @@ public struct ConnectingWalletView: View {
         #endif
       }
       .alert($store.scope(\.alert, action: \.alert))
-      .task {
-          await send(.task).finish()
-      }
   }
 }
 

@@ -18,7 +18,7 @@ struct ConnectWalletViewTests {
             }
         }
 
-        await store.send(\.view.task)
+        await store.send(\.connect)
         await store.receive(\.connectionResponse.success) {
             $0.$user.withLock { $0 = .mock1 }
         }
@@ -36,7 +36,7 @@ struct ConnectWalletViewTests {
             $0.dismiss = DismissEffect { dismissCount.withValue { $0 += 1 } }
         }
 
-        await store.send(\.view.task)
+        await store.send(\.connect)
         await store.receive(\.connectionResponse.failure) { $0.alert = .couldNotOpenWallet }
         await store.send(.alert(.presented(.dismissAlert))) { $0.alert = nil }
         await store.finish()
@@ -57,7 +57,7 @@ struct ConnectWalletViewTests {
             }
         }
 
-        await store.send(\.view.task)
+        await store.send(\.connect)
         await store.send(\.view.backButtonPressed)
         await clock.advance(by: .seconds(10))
         await store.finish()
