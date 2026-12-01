@@ -12,10 +12,9 @@ public struct Shimmer: ViewModifier {
     private let animation: Animation
     private let gradient: Gradient
     private let min, max: CGFloat
-    @State private var isInitialState = true
-    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Initializes his modifier with a custom animation,
+    /// Initializes this modifier with a custom animation,
     /// - Parameters:
     ///   - animation: A custom animation. Defaults to ``Shimmer/defaultAnimation``.
     ///   - gradient: A custom gradient. Defaults to ``Shimmer/defaultGradient``.
@@ -45,77 +44,40 @@ public struct Shimmer: ViewModifier {
         .black.opacity(0.3) // translucent
     ])
 
-    /*
-     Calculating the gradient's animated start and end unit points:
-     min,min
-        \
-         ┌───────┐         ┌───────┐
-         │0,0    │ Animate │       │  "forward" gradient
-     LTR │       │ ───────►│    1,1│  / // /
-         └───────┘         └───────┘
-                                    \
-                                  max,max
-                max,min
-                  /
-         ┌───────┐         ┌───────┐
-         │    1,0│ Animate │       │  "backward" gradient
-     RTL │       │ ───────►│0,1    │  \ \\ \
-         └───────┘         └───────┘
-                          /
-                       min,max
-     */
-
-    /// The start unit point of our gradient, adjusting for layout direction.
-    var startPoint: UnitPoint {
-        if layoutDirection == .rightToLeft {
-            return isInitialState ? UnitPoint(x: max, y: min) : UnitPoint(x: 0, y: 1)
-        } else {
-            return isInitialState ? UnitPoint(x: min, y: min) : UnitPoint(x: 1, y: 1)
-        }
-    }
-
-    /// The end unit point of our gradient, adjusting for layout direction.
-    var endPoint: UnitPoint {
-        if layoutDirection == .rightToLeft {
-            return isInitialState ? UnitPoint(x: 1, y: 0) : UnitPoint(x: min, y: max)
-        } else {
-            return isInitialState ? UnitPoint(x: 0, y: 0) : UnitPoint(x: max, y: max)
-        }
-    }
-
     public func body(content: Content) -> some View {
-        content
-            .mask(
-                LinearGradient(
-                    gradient: isActive ? gradient : .transparent,
-                    startPoint: startPoint,
-                    endPoint: endPoint
-                )
-            )
-            .animation(
-                isActive ? animation : .linear(duration: 0), // FW: This is a correct way to stop animation. If using `isActive ? .linear(...) : .none` instead then the animation would be choppy. https://stackoverflow.com/questions/61830571/whats-causing-swiftui-nested-view-items-jumpy-animation-after-the-initial-drawi/61841018#61841018
-                value: isInitialState
-            )
-            .onAppear {
-                if isActive {
-                    startShimmering()
-                }
+        content.mask {
+            if isActive && !reduceMotion {
+                AnimatedMask(gradient: gradient, animation: animation, min: min, max: max)
+            } else {
+                Color.black
             }
-            .onChange(of: isActive) { oldValue, newValue in
-                if newValue {
-                    startShimmering()
-                } else {
-                    stopShimmering()
-                }
-            }
+        }
     }
 
-    private func startShimmering() {
-        isInitialState = false
-    }
+    private struct AnimatedMask: View {
+        let gradient: Gradient
+        let animation: Animation
+        let min: CGFloat
+        let max: CGFloat
+        @Environment(\.layoutDirection) private var layoutDirection
+        @State private var isInitialState = true
 
-    private func stopShimmering() {
-        isInitialState = true
+        var body: some View {
+            let leading = layoutDirection == .leftToRight
+            LinearGradient(
+                gradient: gradient,
+                startPoint: isInitialState ? UnitPoint(x: leading ? min : max, y: min)
+                    : UnitPoint(x: leading ? 1 : 0, y: 1),
+                endPoint: isInitialState ? UnitPoint(x: leading ? 0 : 1, y: 0)
+                    : UnitPoint(x: leading ? max : min, y: max)
+            )
+            .task {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                withAnimation(animation) { isInitialState = false }
+            }
+            .onDisappear { isInitialState = true }
+        }
     }
 }
 
@@ -126,7 +88,7 @@ public extension View {
     ///   - animation: A custom animation. Defaults to ``Shimmer/defaultAnimation``.
     ///   - gradient: A custom gradient. Defaults to ``Shimmer/defaultGradient``.
     ///   - bandSize: The size of the animated mask's "band". Defaults to 0.3 unit points, which corresponds to
-    /// 20% of the extent of the gradient.
+    /// 30% of the extent of the gradient.
     @ViewBuilder func shimmering(
         active: Bool = true,
         animation: Animation = Shimmer.defaultAnimation,
@@ -214,9 +176,3 @@ struct Shimmer_Previews: PreviewProvider {
     }
 }
 #endif
-
-extension Gradient {
-    static var transparent: Self {
-        .init(colors: [.black]) // .black has no effect
-    }
-}

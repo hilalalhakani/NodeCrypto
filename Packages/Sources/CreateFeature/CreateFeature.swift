@@ -1,11 +1,7 @@
 import ComposableArchitecture
 import Foundation
-import Photos
 import SharedViews
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#endif
 import TCAHelpers
 
 @Reducer
@@ -16,9 +12,9 @@ public struct CreateFeature: Sendable {
     public init() {}
 
     public struct GalleryItem: Identifiable, Equatable, Sendable {
-        public var id = UUID()
-        public var image: Image
-        public var data: Data
+        public let id: UUID
+        public let image: Image
+        public let data: Data
 
         public init(id: UUID = UUID(), image: Image, data: Data) {
             self.id = id
@@ -26,17 +22,12 @@ public struct CreateFeature: Sendable {
             self.data = data
         }
 
-        public static func ==(lhs: GalleryItem, rhs: GalleryItem) -> Bool {
-            lhs.id == rhs.id
-        }
     }
 
     @ObservableState
     public struct State: Equatable, Sendable {
         public var picker: ImagesPicker.State
-        public var isNextButtonEnabled = false
-        public var selectedItem: GalleryItem? = nil
-        public var selectedItems: Set<UUID> = []
+        public var isNextButtonEnabled: Bool { !selectedImages.isEmpty && !picker.isLoading }
         public var selectedImages: [GalleryItem] = []
         @Presents public var itemDetails: ItemDetailsFeature.State? = nil
 
@@ -55,7 +46,6 @@ public struct CreateFeature: Sendable {
     @CasePathable
     public enum ViewAction: Sendable {
         case nextButtonTapped
-        case onAppear
         case backButtonTapped
     }
 
@@ -67,6 +57,7 @@ public struct CreateFeature: Sendable {
 
     @CasePathable
     public enum DelegateAction: Sendable {
+        case listingCreated
         case imageSelected(Image?, Data?)
         case multipleImagesSelected([(Image, Data)])
     }
@@ -82,10 +73,8 @@ public struct CreateFeature: Sendable {
                 case let .view(viewAction):
                     switch viewAction {
                     case .nextButtonTapped:
-                        state.itemDetails = ItemDetailsFeature.State()
-                        return .none
-
-                    case .onAppear:
+                        guard state.isNextButtonEnabled, state.itemDetails == nil else { return .none }
+                        state.itemDetails = .init(imageData: state.selectedImages.map(\.data))
                         return .none
 
                     case .backButtonTapped:
@@ -97,25 +86,24 @@ public struct CreateFeature: Sendable {
                 case let .internal(internalAction):
                     switch internalAction {
                     case let .picker(.delegate(.loadSingleImage(image, data))):
-                        if let image = image, let data = data {
-                            let item = GalleryItem(id: self.uuid(), image: image, data: data)
-                            state.selectedItem = item
-                            state.selectedItems = [item.id]
-                            state.selectedImages = [item]
-                            state.isNextButtonEnabled = true
-                            return .send(.delegate(.imageSelected(image, data)))
+                        guard let image, let data, !data.isEmpty else {
+                            state.selectedImages = []
+                            return .none
                         }
-                        return .none
+                        state.selectedImages = [GalleryItem(id: uuid(), image: image, data: data)]
+                        return .send(.delegate(.imageSelected(image, data)))
 
                     case let .picker(.delegate(.loadMultipleImages(images))):
+                        let images = images.filter { !$0.1.isEmpty }
                         let items = images.map { GalleryItem(id: self.uuid(), image: $0.0, data: $0.1) }
                         state.selectedImages = items
-                        state.selectedItems = Set(items.map { $0.id })
-                        state.isNextButtonEnabled = !images.isEmpty
                         return .send(.delegate(.multipleImagesSelected(images)))
 
                     case .picker:
                         return .none
+
+                    case .itemDetails(.presented(.delegate(.listingCreated))):
+                        return .send(.delegate(.listingCreated))
 
                     case .itemDetails:
                         return .none

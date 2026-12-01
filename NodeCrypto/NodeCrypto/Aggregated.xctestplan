@@ -20,6 +20,13 @@
     {
       "target" : {
         "containerPath" : "container:..\/Packages",
+        "identifier" : "APIClientLiveTests",
+        "name" : "APIClientLiveTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/Packages",
         "identifier" : "ProfileTests",
         "name" : "ProfileTests"
       }

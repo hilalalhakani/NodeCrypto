@@ -1,13 +1,5 @@
-//
-//  File.swift
-//
-//
-//  Created by Hilal Hakkani on 09/04/2024.
-//
-
-import Dependencies
 import Foundation
-@_exported import SharedModels
+import SharedModels
 
 extension APIClient {
     public struct Profile: Sendable {

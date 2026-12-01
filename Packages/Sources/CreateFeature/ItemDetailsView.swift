@@ -30,6 +30,7 @@ public struct ItemDetailsView: View {
 
             VStack(spacing: 0) {
                 ItemDetailsTopBar(
+                    canContinue: store.canContinue,
                     onBack: { store.send(.view(.backButtonTapped)) },
                     onNext: { store.send(.view(.nextButtonTapped)) }
                 )
@@ -55,6 +56,7 @@ public struct ItemDetailsView: View {
                         )
                         
                         PricingGridSection(
+                            isFixedPrice: store.isFixedPrice,
                             price: $store.price.sending(\.view.priceChanged),
                             currency: store.currency,
                             royalties: store.royalties,
@@ -69,10 +71,7 @@ public struct ItemDetailsView: View {
                         )
                     }
                     .padding(24)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        focusedField = nil
-                    }
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
         }
@@ -90,12 +89,14 @@ public struct ItemDetailsView: View {
 // MARK: - Subviews
 
 struct ItemDetailsTopBar: View {
+    let canContinue: Bool
     let onBack: () -> Void
     let onNext: () -> Void
 
     var body: some View {
         HStack(spacing: 16) {
-            Circle()
+            Button(action: onBack) {
+              Circle()
                 .foregroundColor(Color.neutral6)
                 .frame(width: 32, height: 32)
                 .overlay {
@@ -105,21 +106,13 @@ struct ItemDetailsTopBar: View {
                         .frame(width: 7, height: 12)
                         .font(.headline)
                 }
-                .onTapGesture { onBack() }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("New collectible", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 12))
-                    .foregroundColor(.neutral1)
-                HStack(spacing: 8) {
-                    Image("Check", bundle: .module)
-                        .resizable()
-                        .frame(width: 24, height: 24)
-                    Text("Auto saved", bundle: .module)
-                        .font(Font(FontName.poppinsBold, size: 12))
-                        .foregroundColor(.neutral4)
-                }
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Back", bundle: .module))
+
+            Text("New collectible", bundle: .module)
+                .font(Font(FontName.poppinsBold, size: 12))
+                .foregroundColor(.neutral1)
             Spacer()
             Button(action: onNext) {
                 Text("Next", bundle: .module)
@@ -130,6 +123,8 @@ struct ItemDetailsTopBar: View {
                     .background(Color.primary1)
                     .cornerRadius(90)
             }
+            .disabled(!canContinue)
+            .opacity(canContinue ? 1 : 0.5)
         }
         .padding(.horizontal, 24)
         .padding(.top, 56)
@@ -171,13 +166,13 @@ struct LabelFieldSection: View {
                 .font(Font(FontName.poppinsBold, size: 12))
                 .foregroundColor(.neutral5)
             
-            TextField("e. g. \"Redeemable Bitcoin Card with...", text: $text)
+            TextField(text: $text) { Text("For example, Redeemable Bitcoin Card", bundle: .module) }
                 .focused($focusedField, equals: .label)
                 .font(Font(FontName.poppinsRegular, size: 14))
                 .foregroundColor(.neutral4)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(Color.white)
+                .background(Color.neutral8)
                 .cornerRadius(12)
         }
     }
@@ -193,14 +188,14 @@ struct DescriptionFieldSection: View {
                 .font(Font(FontName.poppinsBold, size: 12))
                 .foregroundColor(.neutral5)
             
-            TextField("e. g. “After purchasing you will able...", text: $text, axis: .vertical)
+            TextField(text: $text, axis: .vertical) { Text("Describe what makes this item unique", bundle: .module) }
                 .focused($focusedField, equals: .description)
                 .font(Font(FontName.poppinsRegular, size: 14))
                 .foregroundColor(.neutral4)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .frame(height: 96, alignment: .topLeading)
-                .background(Color.white)
+                .background(Color.neutral8)
                 .cornerRadius(12)
         }
     }
@@ -216,7 +211,7 @@ struct PriceTypeSelector: View {
             Button(action: onFixedPrice) {
                 Text("Fixed price", bundle: .module)
                     .font(Font(FontName.dmSansBold, size: 14))
-                    .foregroundColor(isFixedPrice ? .white : .neutral2)
+                    .foregroundColor(isFixedPrice ? Color.neutral8 : .neutral2)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(isFixedPrice ? Color.neutral2 : Color.neutral6)
@@ -226,7 +221,7 @@ struct PriceTypeSelector: View {
             Button(action: onLiveAuction) {
                 Text("Live auction", bundle: .module)
                     .font(Font(FontName.dmSansBold, size: 14))
-                    .foregroundColor(!isFixedPrice ? .white : .neutral2)
+                    .foregroundColor(!isFixedPrice ? Color.neutral8 : .neutral2)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(!isFixedPrice ? Color.neutral2 : Color.neutral6)
@@ -237,6 +232,7 @@ struct PriceTypeSelector: View {
 }
 
 struct PricingGridSection: View {
+    let isFixedPrice: Bool
     @Binding var price: String
     let currency: String
     let royalties: String
@@ -247,7 +243,7 @@ struct PricingGridSection: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("FIXED PRICE", bundle: .module)
+                Text(isFixedPrice ? "FIXED PRICE" : "STARTING PRICE", bundle: .module)
                     .font(Font(FontName.poppinsBold, size: 12))
                     .foregroundColor(.neutral5)
                 
@@ -270,10 +266,12 @@ struct PricingGridSection: View {
                         Button(action: { onCurrencyChange("USDT") }) { Text("Tether") }
                     } label: {
                         HStack(spacing: 4) {
-                            Image("ETH", bundle: .module)
-                                .resizable()
-                                .frame(width: 14, height: 14)
-                                .foregroundColor(.primary4)
+                            if currency == "ETH" {
+                                Image("ETH", bundle: .module)
+                                    .resizable()
+                                    .frame(width: 14, height: 14)
+                                    .foregroundColor(.primary4)
+                            }
                             
                             Text(currency)
                                 .font(Font(FontName.poppinsBold, size: 14))
@@ -289,7 +287,7 @@ struct PricingGridSection: View {
                 .padding(.vertical, 12)
                 .padding(.leading, 16)
                 .padding(.trailing, 12)
-                .background(Color.white)
+                .background(Color.neutral8)
                 .cornerRadius(12)
             }
             
@@ -319,7 +317,7 @@ struct PricingGridSection: View {
                 .padding(.vertical, 12)
                 .padding(.leading, 16)
                 .padding(.trailing, 12)
-                .background(Color.white)
+                .background(Color.neutral8)
                 .cornerRadius(12)
             }
         }
@@ -333,13 +331,13 @@ struct TogglesSection: View {
     var body: some View {
         VStack(spacing: 32) {
             ToggleRow(
-                title: String(localized: "Unlock once purchased", bundle: .module),
+                title: "Unlock once purchased",
                 subtitle: "Content will be unlocked after successful transaction",
                 isOn: $isUnlockOncePurchased
             )
 
             ToggleRow(
-                title: String(localized: "Put on sale", bundle: .module),
+                title: "Put on sale",
                 subtitle: "You’ll receive bids on this item",
                 isOn: $isPutOnSale
             )
@@ -348,22 +346,22 @@ struct TogglesSection: View {
 }
 
 fileprivate struct ToggleRow: View {
-    let title: String
-    let subtitle: String
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
     @Binding var isOn: Bool
     
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
+                Text(title, bundle: .module)
                     .font(Font(FontName.poppinsBold, size: 16))
                     .foregroundColor(.neutral2)
-                Text(subtitle)
+                Text(subtitle, bundle: .module)
                     .font(Font(FontName.poppinsRegular, size: 12))
                     .foregroundColor(.neutral4)
             }
             Spacer()
-            Toggle("", isOn: $isOn)
+            Toggle(isOn: $isOn) { Text(title, bundle: .module) }
                 .labelsHidden()
                 .tint(Color.primary1)
         }

@@ -17,7 +17,7 @@ public struct SearchBarReducer {
     // MARK: - State
     @ObservableState
     public struct State: Equatable, Sendable {
-        var searchText: String = ""
+        public var searchText: String = ""
 
         public init(searchText: String = "") {
             self.searchText = searchText
@@ -46,8 +46,6 @@ public struct SearchBarReducer {
     @CasePathable
     public enum DelegateAction: Sendable, Equatable {
         case searchSubmitted(query: String)
-        case searchTextDidChange(newText: String)
-        case searchDidClear
     }
 
     // MARK: - Reducer
@@ -57,27 +55,18 @@ public struct SearchBarReducer {
                 switch viewAction {
                 case .clearSearchTextTapped:
                     state.searchText = ""
-                        return .run { send in
-                            await send(.delegate(.searchDidClear))
-                        }
+                    return .none
                 case .searchButtonTapped:
                     let query = state.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    return .run { send in
-                        await send(.delegate(.searchSubmitted(query: query)))
-                    }
+                    guard !query.isEmpty else { return .none }
+                    return .send(.delegate(.searchSubmitted(query: query)))
                 }
             }
 
             NestedAction(\.internal) { state, internalAction in
                 switch internalAction {
                     case let .queryChanged(newQuery):
-                        let oldQuery = state.searchText
                         state.searchText = newQuery
-                        if oldQuery != newQuery {
-                            return .run { send in
-                                await send(.delegate(.searchTextDidChange(newText: newQuery)))
-                            }
-                        }
                         return .none
                 }
             }
@@ -88,6 +77,7 @@ public struct SearchBarReducer {
 // MARK: - SearchBar
 public struct SearchBar: View {
     // MARK: - Properties
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var store: StoreOf<SearchBarReducer>
 
     // MARK: - Initialization
@@ -101,6 +91,7 @@ public struct SearchBar: View {
             searchField
             cancelButton
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: store.searchText.isEmpty)
     }
 
     // MARK: - Private Methods
@@ -114,10 +105,9 @@ public struct SearchBar: View {
 
     private var searchField: some View {
         HStack {
-            TextField(
-                String(localized: "Search anything", bundle: .module),
-                text: $store.searchText.sending(\.internal.queryChanged)
-            )
+            TextField(text: $store.searchText.sending(\.internal.queryChanged)) {
+                Text("Search anything", bundle: .module)
+            }
             .textFieldStyle(.plain)
             .submitLabel(.search)
             .onSubmit { onSubmitSearch() }
@@ -130,7 +120,6 @@ public struct SearchBar: View {
             Capsule()
                 .stroke(store.searchText.isEmpty ? Color.neutral6 : Color.primary1, lineWidth: 2)
         )
-        .animation(.easeInOut(duration: 0.25), value: store.searchText)
     }
 
     @ViewBuilder
@@ -140,12 +129,7 @@ public struct SearchBar: View {
                 Text("Cancel", bundle: .module)
                     .foregroundStyle(Color.neutral2)
             }
-            .transition(
-                .asymmetric(
-                    insertion: .move(edge: .trailing).combined(with: .opacity),
-                    removal: .move(edge: .trailing).combined(with: .opacity)
-                )
-            )
+            .transition(.move(edge: .trailing).combined(with: .opacity))
         }
     }
 }

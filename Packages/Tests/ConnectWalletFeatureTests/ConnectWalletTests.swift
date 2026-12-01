@@ -1,104 +1,36 @@
 import ComposableArchitecture
 import ConnectWalletFeature
-import Foundation
 import SharedModels
+import TCAHelpers
 import Testing
 
 @MainActor
 struct ConnectWalletTests {
-
-    @Test
-    func testOnButtonSelect() async {
-        let store = TestStore(
-            initialState: ConnectWalletFeature.State(),
-            reducer: {
-                ConnectWalletFeature()
-            },
-            withDependencies: {
-                $0.analyticsClient.sendAnalytics = { _ in }
-                $0.keychainManager.get = { @Sendable _ in Data() }
-            }
-        )
-
-        await store.send(\.view.onButtonSelect, .coinbase) {
-            $0.selectedWallet = .coinbase
-            $0.showPopup = true
+    @Test(arguments: [WalletType.coinbase, .rainbow, .metamask])
+    func selectAndOpen(_ wallet: WalletType) async {
+        let events = LockIsolated<[AnalyticsData]>([])
+        let store = TestStore(initialState: ConnectWalletFeature.State()) {
+            ConnectWalletFeature()
+        } withDependencies: {
+            $0.analyticsClient.sendAnalytics = { event in events.withValue { $0.append(event) } }
         }
-    }
-
-    @Test
-    func testCancelButtonPressed() async {
-        let store = TestStore(
-            initialState: ConnectWalletFeature.State(),
-            reducer: {
-                ConnectWalletFeature()
-            },
-            withDependencies: {
-                $0.analyticsClient.sendAnalytics = { _ in }
-                $0.keychainManager.get = { @Sendable _ in Data() }
-            }
-        )
-
-        await store.send(\.view.onButtonSelect, .coinbase) {
-            $0.selectedWallet = .coinbase
-            $0.showPopup = true
-        }
-
-        await store.send(\.view.cancelButtonPressed) {
-            $0.showPopup = false
-        }
-    }
-
-    @Test
-    func testOpenButtonPressed() async {
-        let store = TestStore(
-            initialState: ConnectWalletFeature.State(),
-            reducer: {
-                ConnectWalletFeature()
-            },
-            withDependencies: {
-                $0.analyticsClient.sendAnalytics = { _ in }
-                $0.keychainManager.get = { @Sendable _ in Data() }
-            }
-        )
-
-        await store.send(\.view.onButtonSelect, .metamask) {
-            $0.showPopup = true
-            $0.selectedWallet = .metamask
-        }
-
+        await store.send(\.view.onButtonSelect, wallet) { $0.selectedWallet = wallet }
+        #expect(store.state.showPopup)
         await store.send(\.view.openButtonPressed) {
-            $0.showPopup = false
-            $0.connectWallet = .init(wallet: .metamask)
+            $0.selectedWallet = nil
+            $0.connectWallet = .init(wallet: wallet)
         }
+        await store.send(\.view.openButtonPressed)
+        await store.send(\.view.popConnectingWalletView) { $0.connectWallet = nil }
+        await store.finish()
+        #expect(events.value == [.event(name: "walletSelected", properties: ["wallet": wallet.rawValue])])
     }
 
     @Test
-    func testNavigation() async {
-        let store = TestStore(
-            initialState: ConnectWalletFeature.State(),
-            reducer: {
-                ConnectWalletFeature()
-            },
-            withDependencies: {
-                $0.analyticsClient.sendAnalytics = { _ in }
-                $0.keychainManager.get = { @Sendable _ in Data() }
-            }
-        )
-
-        await store.send(\.view.onButtonSelect, .metamask) {
-            $0.showPopup = true
-            $0.selectedWallet = .metamask
-        }
-
-        await store.send(\.view.openButtonPressed) {
-            $0.showPopup = false
-            $0.connectWallet = .init(wallet: .metamask)
-        }
-
-        await store.send(\.view.popConnectingWalletView) {
-            $0.connectWallet = nil
-        }
+    func cancellingSelectionCannotOpenStaleWallet() async {
+        let store = TestStore(initialState: ConnectWalletFeature.State()) { ConnectWalletFeature() }
+        await store.send(\.view.onButtonSelect, .rainbow) { $0.selectedWallet = .rainbow }
+        await store.send(\.view.cancelButtonPressed) { $0.selectedWallet = nil }
+        await store.send(\.view.openButtonPressed)
     }
-
 }

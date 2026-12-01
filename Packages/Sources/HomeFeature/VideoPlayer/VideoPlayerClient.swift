@@ -25,12 +25,14 @@ public struct VideoPlayerClient: Sendable {
     public var setVolume: @Sendable (Float) -> Void = { _ in }
 }
 
-public enum VideoPlayerKey: DependencyKey {
-    public static var liveValue: VideoPlayerClient { .liveValue }
+extension VideoPlayerClient {
+    public static let testValue = Self()
+    public static let previewValue = Self()
 }
+
 extension DependencyValues {
     public var videoPlayer: VideoPlayerClient {
-        get { self[VideoPlayerKey.self] }
-        set { self[VideoPlayerKey.self] = newValue }
+        get { self[VideoPlayerClient.self] }
+        set { self[VideoPlayerClient.self] = newValue }
     }
 }

@@ -57,3 +57,33 @@
 
 /* No comment provided by engineer. */
 "Put on sale" = "Mettre en vente";
+
+"Select images from your photo library." = "Sélectionnez des images dans votre photothèque.";
+
+"Save collectible" = "Enregistrer l’objet de collection";
+
+"New collection" = "Nouvelle collection";
+
+"Collection name" = "Nom de la collection";
+
+"Cancel" = "Annuler";
+
+"Create" = "Créer";
+
+"Could not save collectible" = "Impossible d’enregistrer l’objet de collection";
+
+"Your selections are still here. Try saving again." = "Vos sélections sont conservées. Réessayez.";
+
+"Back" = "Retour";
+
+"STARTING PRICE" = "PRIX DE DÉPART";
+
+"Change selection" = "Modifier la sélection";
+
+"Describe what makes this item unique" = "Décrivez ce qui rend cet objet unique";
+
+"For example, Redeemable Bitcoin Card" = "Par exemple, carte Bitcoin échangeable";
+
+"Content will be unlocked after successful transaction" = "Le contenu sera débloqué après la transaction.";
+
+"You’ll receive bids on this item" = "Vous recevrez des offres pour cet objet.";

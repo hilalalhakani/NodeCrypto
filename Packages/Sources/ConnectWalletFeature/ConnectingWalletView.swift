@@ -1,141 +1,94 @@
-//
-//  SwiftUIView.swift
-//
-//
-//  Created by HH on 31/12/2023.
-//
 import APIClient
+import AuthenticationClient
 import ComposableArchitecture
-import Dependencies
 import SharedModels
 import StyleGuide
 import SwiftUI
 import TCAHelpers
-import Keychain
-import AuthenticationClient
-import DependenciesAdditions
 
 @Reducer
 public struct ConnectingWalletViewReducer: Sendable {
-    // MARK: - Properties
     @Dependency(\.apiClient.connectWallet.connectWallet) var connectWallet
-    @Dependency(\.dismiss) var dismiss
-    @Dependency(\.keychainManager) var keychainManager
-    @Dependency(\.logger) var logger
-    @Dependency(\.authenticationClient) var authenticationClient
-    @Shared(.user) var user
+    private enum CancelID { case connection }
 
-    // MARK: - Initialization
     public init() {}
 
-    // MARK: - State
     @ObservableState
-    public struct State: Hashable, Sendable {
-    let wallet: WalletType
-    @Presents public var alert: AlertState<Action.InternalAction.Alert>?
+    public struct State: Equatable, Sendable {
+        let wallet: WalletType
+        @Shared(.user) public var user
+        @Presents public var alert: AlertState<InternalAction.Alert>?
 
-      public init(wallet: WalletType) {
-          self.wallet = wallet
-      }
-  }
-  // MARK: - Action
-  @CasePathable
+        public init(wallet: WalletType) {
+            self.wallet = wallet
+        }
+    }
+
+    @CasePathable
     public enum Action: TCAFeatureAction, Sendable {
         case view(ViewAction)
         case `internal`(InternalAction)
         case delegate(DelegateAction)
     }
 
-  @CasePathable
+    @CasePathable
     public enum InternalAction: Sendable {
-    case onConnectWallet(Result<User, Error>)
-    case onAuthResult(Result<User, Error>)
-    case alert(PresentationAction<Alert>)
+        case onConnectWallet(Result<User, Error>)
+        case alert(PresentationAction<Alert>)
+
         public enum Alert: Sendable {
-        case dismissAlert
-      }
-  }
+            case dismissAlert
+        }
+    }
 
-  @CasePathable
+    @CasePathable
     public enum DelegateAction: Sendable {
-    case backButtonPressed
-    case alertDismissed
-  }
+        case backButtonPressed
+        case alertDismissed
+    }
 
-  @CasePathable
+    @CasePathable
     public enum ViewAction: Sendable {
-    case onAppear
-    case backButtonPressed
-  }
+        case onAppear
+        case backButtonPressed
+    }
 
-  // MARK: - Reducer
-  public var body: some ReducerOf<Self> {
+    public var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case .view(.onAppear):
+                return .run { [wallet = state.wallet] send in
+                    let user = try await connectWallet(wallet)
+                    try Task.checkCancellation()
+                    await send(.internal(.onConnectWallet(.success(user))))
+                } catch: { error, send in
+                    await send(.internal(.onConnectWallet(.failure(error))))
+                }
+                .cancellable(id: CancelID.connection, cancelInFlight: true)
 
-      CombineReducers {
+            case .view(.backButtonPressed):
+                return .concatenate(
+                    .cancel(id: CancelID.connection),
+                    .send(.delegate(.backButtonPressed))
+                )
 
-          NestedAction(\.view) { state, action in
-              switch action {
-              case .onAppear:
-                  return .run { [state] send in
-                      let identifier: String
-#if os(iOS)
-                      @Dependency(\.device) var device
-                      guard let identifierForVendor = await device.identifierForVendor?.uuidString else {
-                          fatalError()
-                      }
-                      identifier = identifierForVendor
-#else
-                      identifier = ""
-#endif
-                      await send(
-                        .internal(
-                            .onConnectWallet(
-                                Result {
-                                    try await connectWallet(
-                                        state.wallet, identifier)
-                                }
-                            )
-                        ))
-                  }
+            case let .internal(.onConnectWallet(.success(user))):
+                state.$user.withLock { $0 = user }
+                return .none
 
-              case .backButtonPressed:
-                  return .send(.delegate(.backButtonPressed))
-              }
-          }
+            case .internal(.onConnectWallet(.failure)):
+                state.alert = .couldNotOpenWallet
+                return .none
 
+            case .internal(.alert(.presented(.dismissAlert))), .internal(.alert(.dismiss)):
+                return .send(.delegate(.alertDismissed))
 
-          NestedAction(\.internal) { state, action in
-              switch action {
-              case .onConnectWallet(.success(let user)):
-                      return .run { send in
-                          await send(.internal(.onAuthResult(Result {
-                              try await authenticationClient.signIn(user.email, "123456")
-                          })))
-                      }
-
-              case .onConnectWallet(.failure):
-                  state.alert = .noAccountFound
-                  return .none
-
-                  case .onAuthResult(.success(let remoteUser)):
-                       $user.withLock({ $0 = remoteUser })
-                      return .none
-
-                  case .onAuthResult(.failure(_)):
-                      state.alert = .noAccountFound
-                      return .none
-
-              case .alert(.presented(.dismissAlert)):
-                  state.alert = nil 
-                  return .send(.delegate(.alertDismissed))
-
-              case .alert:
-                  return .none
-              }
-          }
-      }
-      .ifLet(\.$alert, action: \.internal.alert)
-  }
+            case .delegate:
+                return .none
+            }
+        }
+        .ifLet(\.$alert, action: \.internal.alert)
+    }
 }
 
 // MARK: - ConnectingWalletView
@@ -159,7 +112,7 @@ public struct ConnectingWalletView: View {
           .ignoresSafeArea()
 
         VStack(spacing: 32) {
-          Image(store.state.wallet.rawValue, bundle: .module)
+          Image(store.wallet.rawValue, bundle: .module)
             .resizable()
             .frame(width: 80, height: 80)
 
@@ -167,7 +120,7 @@ public struct ConnectingWalletView: View {
             ProgressView()
               .tint(Color.neutral2)
 
-            Text("Opening \(store.state.wallet.rawValue)")
+            Text("Opening \(store.wallet.rawValue)", bundle: .module)
               .font(Font.init(FontName.poppinsRegular, size: 14))
               .foregroundStyle(Color.neutral2)
           }
@@ -190,7 +143,7 @@ public struct ConnectingWalletView: View {
       }
       .alert($store.scope(state: \.alert, action: \.internal.alert))
       .task {
-          store.send(.view(.onAppear))
+          await store.send(.view(.onAppear)).finish()
       }
   }
 }
@@ -219,13 +172,12 @@ struct CancelButton: View {
   )
 }
 
-extension AlertState where Action == ConnectingWalletViewReducer.Action.InternalAction.Alert {
-    public  static let noAccountFound = Self {
-    TextState("No account was found for this wallet")
-  } actions: {
-      ButtonState(role: .cancel, action: .dismissAlert) {
-      TextState("Cancel")
+extension AlertState where Action == ConnectingWalletViewReducer.InternalAction.Alert {
+    public static let couldNotOpenWallet = Self {
+        TextState("Unable to open the local wallet", bundle: .module)
+    } actions: {
+        ButtonState(role: .cancel, action: .dismissAlert) {
+            TextState("Cancel", bundle: .module)
+        }
     }
-  }
 }
-

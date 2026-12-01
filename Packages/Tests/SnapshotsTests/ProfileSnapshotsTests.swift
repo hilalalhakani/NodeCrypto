@@ -6,106 +6,82 @@
 //
 
 #if os(iOS)
-import APIClientLive
 import ComposableArchitecture
 import DependenciesTestSupport
 import Foundation
+import Keychain
 import ProfileFeature
 import Root
 import SharedModels
-import SnapshotTesting
 import SwiftUI
 import Testing
-import UIKit
 
 @Suite(.dependencies {
-    $0.continuousClock = .immediate
-    $0.apiClient.profile = .mock()
-    $0.apiClient.profile.getUserInfo = { try await Task.never() }
-    $0.apiClient.profile.getSavedNFT = { try await Task.never() }
     $0.defaultInMemoryStorage = .init()
+    $0.keychainManager.get = { _ in try JSONEncoder().encode(User.mock1) }
 })
 @MainActor
 struct ProfileSnapshotsTests {
 
     @Test
-    func testLoadingState() throws {
-        @Shared(.user) var user = .mock1
-        let store: StoreOf<ProfileFeatureReducer> = .init(initialState: .init()) {
-            ProfileFeatureReducer()
-        }
+    func testLoadingState() {
+        let store = StoreOf<ProfileFeatureReducer>.snapshot(.init())
 
-        let profileView = ProfileView(store: store)
-        try assert(profileView)
+        let profileView = NavigationStack { ProfileView(store: store) }
+        assertScreenSnapshot(profileView)
     }
 
     @Test
-    func testLoadedState_onSaleTab() throws {
-        @Shared(.user) var user = .mock1
-
-        let store: StoreOf<ProfileFeatureReducer> = .init(
-            initialState: .init(
+    func testLoadedState_onSaleTab() {
+        let store = StoreOf<ProfileFeatureReducer>.snapshot(
+            .init(
                 nfts: nfts,
                 aboutMeItems: aboutmeItems,
                 isLoading: false,
-                selectedTitle: "on Sale"
+                selectedTitle: "On sale"
             )
-        ) {
-            ProfileFeatureReducer()
-        }
+        )
 
-        try assert(ProfileView(store: store))
+        assertScreenSnapshot(NavigationStack { ProfileView(store: store) })
     }
 
     @Test
-    func testLoadedState_aboutMeTab() throws {
-        @Shared(.user) var user = .mock1
-
-        let store: StoreOf<ProfileFeatureReducer> = .init(
-            initialState: .init(
+    func testLoadedState_aboutMeTab() {
+        let store = StoreOf<ProfileFeatureReducer>.snapshot(
+            .init(
                 nfts: nfts,
                 aboutMeItems: aboutmeItems,
                 isLoading: false,
-                selectedTitle: "about Me"
+                selectedTitle: "About me"
             )
-        ) {
-            ProfileFeatureReducer()
-        }
+        )
 
-        try assert(ProfileView(store: store))
+        assertScreenSnapshot(NavigationStack { ProfileView(store: store) })
     }
 
     @Test
-    func testProfileActionsSheet() throws {
-        @Shared(.user) var user = .mock1
-
-        let store: StoreOf<RootFeature> = .init(
-            initialState: .init(showsProfileActionsList: true)
-        ) {
-            RootFeature()
-        }
+    func testProfileActionsSheet() {
+        let store = StoreOf<RootFeature>.snapshot(
+            .init(showsProfileActionsList: true, selectedTab: .profile)
+        )
 
         let rootView = RootView(store: store)
-        try assert(rootView)
+        assertScreenSnapshot(rootView)
     }
 
     @Test
-    func testLoadedState_onSaleTab_french() throws {
-        @Shared(.user) var user = User.mock1
-
-        let store: StoreOf<ProfileFeatureReducer> = .init(
-            initialState: .init(
+    func testLoadedState_onSaleTab_french() {
+        let store = StoreOf<ProfileFeatureReducer>.snapshot(
+            .init(
                 nfts: nfts,
                 aboutMeItems: aboutmeItems,
                 isLoading: false,
-                selectedTitle: "on Sale"
+                selectedTitle: "On sale"
             )
-        ) {
-            ProfileFeatureReducer()
-        }
+        )
 
-        try assert(
-            ProfileView(store: store)
+        assertScreenSnapshot(
+            NavigationStack { ProfileView(store: store) }
                 .environment(\.locale, Locale(identifier: "fr")),
             named: "testLoadedState_fr"
         )

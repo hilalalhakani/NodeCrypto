@@ -17,7 +17,6 @@ struct OnboardingBarStepper: View {
                         RoundedRectangle(cornerRadius: 4, style: .circular)
                     }
                 )
-                .animation(.easeIn, value: currentStep)
                 .accessibilityLabel(
                     Text("Onboarding page", bundle: .module)
                 )
@@ -28,7 +27,7 @@ struct OnboardingBarStepper: View {
                 )
                 .buttonStyle(
                     StepperBarButtonStyle(
-                        selectedIndex: $currentStep.wrappedValue.rawValue,
+                        selectedIndex: currentStep.rawValue,
                         currentIndex: step.rawValue
                     ))
             }

@@ -34,19 +34,19 @@ public struct ListView: View {
               WalletListRow(
                 title: "Rainbow",
                 walletType: .rainbow,
-                didSelectButton: didSelectButton(.rainbow)
+                didSelectButton: { didSelectButton(.rainbow) }
               )
 
               WalletListRow(
                 title: "Coinbase",
                 walletType: .coinbase,
-                didSelectButton: didSelectButton(.coinbase)
+                didSelectButton: { didSelectButton(.coinbase) }
               )
 
               WalletListRow(
-                title: "Metamasak",
+                title: "MetaMask",
                 walletType: .metamask,
-                didSelectButton: didSelectButton(.metamask)
+                didSelectButton: { didSelectButton(.metamask) }
               )
 
             }

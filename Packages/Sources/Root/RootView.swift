@@ -4,7 +4,6 @@ import HomeFeature
 import NotificationsFeature
 import ProfileFeature
 import SearchFeature
-import NavigatorUI
 import SwiftUI
 import ComposableArchitecture
 import StyleGuide
@@ -12,9 +11,6 @@ import TCAHelpers
 
 @Reducer
 public struct RootFeature: Sendable {
-    // MARK: - Properties
-    @Shared(.inMemory("addButtonVisibility")) var addButtonVisibility: Bool = true
-
     // MARK: - Initialization
     public init() {}
 
@@ -29,6 +25,7 @@ public struct RootFeature: Sendable {
         public var showsProfileActionsList = false
         public var showsWobbleMenu = false
         public var selectedTab: Tab = .home
+        public var showsAddButton: Bool { selectedTab != .profile || profile.editProfile == nil }
 
         public init(
             showsProfileActionsList: Bool = false,
@@ -50,8 +47,7 @@ public struct RootFeature: Sendable {
     }
 
     @CasePathable
-    public enum InternalAction: BindableAction, Sendable {
-        case binding(BindingAction<State>)
+    public enum InternalAction: Sendable {
         case create(PresentationAction<CreateFeature.Action>)
         case profile(ProfileFeatureReducer.Action)
         case notifications(NotificationFeature.Action)
@@ -66,12 +62,9 @@ public struct RootFeature: Sendable {
     public enum ViewAction: Sendable {
         case hideProfileActionsList
         case editButtonPressed
-        case shareButtonPressed
-        case removeButtonPressed
         case tabSelected(Tab)
         case addButtonPressed
         case hideWobbleMenu
-        case createButtonTapped
         case createSingleButtonTapped
         case createMultipleButtonTapped
     }
@@ -95,70 +88,62 @@ public struct RootFeature: Sendable {
             HomeFeature()
         }
 
-        CombineReducers {
+        Reduce { state, action in
+            switch action {
+            case .view(.hideProfileActionsList), .internal(.profile(.delegate(.closeMenu))):
+                state.showsProfileActionsList = false
 
-            BindingReducer(action: \.internal)
-
-            NestedAction(\.view) { state, viewAction in
-                switch viewAction {
-                    case .hideProfileActionsList:
-                        state.showsProfileActionsList = false
-                        return .none
-
-                    case .editButtonPressed:
-                        state.showsProfileActionsList = false
-                        $addButtonVisibility.withLock{ $0 = false }
-                        return navigateToEditProfile(state: &state)
-
-                    case .tabSelected(let tab):
-                        if tab == .add {
-                            return .send(.view(.addButtonPressed))
-                        }
-                        state.selectedTab = tab
-                        return .none
-
-                    case .addButtonPressed:
-                        state.showsWobbleMenu.toggle()
-                        return .none
-
-                    case .createSingleButtonTapped:
-                        state.create = .init(pickerMode: .single)
-                        state.showsWobbleMenu = false
-                        return .none
-
-                    case .createMultipleButtonTapped:
-                        state.create = .init(pickerMode: .multiple)
-                        state.showsWobbleMenu = false
-                        return .none
-
-                    case .hideWobbleMenu:
-                        state.showsWobbleMenu = false
-                        return .none
-
-                    default:
-                        return .none
+            case .view(.editButtonPressed):
+                state.showsProfileActionsList = false
+                if let user = state.profile.user {
+                    state.profile.editProfile = .init(user: user)
                 }
+
+            case .view(.tabSelected(.add)), .view(.addButtonPressed):
+                state.showsProfileActionsList = false
+                state.showsWobbleMenu.toggle()
+
+            case let .view(.tabSelected(tab)):
+                state.showsWobbleMenu = false
+                state.showsProfileActionsList = false
+                state.selectedTab = tab
+
+            case .view(.createSingleButtonTapped):
+                guard state.create == nil else { return .none }
+                state.create = .init(pickerMode: .single)
+                state.showsWobbleMenu = false
+
+            case .view(.createMultipleButtonTapped):
+                guard state.create == nil else { return .none }
+                state.create = .init(pickerMode: .multiple)
+                state.showsWobbleMenu = false
+
+            case .view(.hideWobbleMenu):
+                state.showsWobbleMenu = false
+
+            case .internal(.notifications(.delegate(.goHome))):
+                state.selectedTab = .home
+                state.showsWobbleMenu = false
+                state.showsProfileActionsList = false
+
+            case .internal(.create(.presented(.delegate(.listingCreated)))):
+                state.create = nil
+                state.selectedTab = .profile
+                state.profile.selectedTitle = "Created"
+                state.profile.refreshID += 1
+
+            case .internal(.profile(.delegate(.menuButtonPressed))):
+                state.showsWobbleMenu = false
+                state.showsProfileActionsList = true
+
+            case .internal, .delegate:
+                break
             }
-
-            NestedAction(\.internal) { state, internalAction in
-                switch internalAction {
-                    case .profile(.delegate(.menuButtonPressed)):
-                        state.showsProfileActionsList = true
-                        return .none
-
-                    default:
-                        return .none
-                }
-            }
-
+            return .none
         }
         .ifLet(\.$create, action: \.internal.create) {
             CreateFeature()
         }
-    }
-
-    private func navigateToEditProfile(state: inout State) -> Effect<Action> {
-        return .send(.internal(.profile(.view(.navigateToEditProfile))))
     }
 }
 
@@ -166,7 +151,7 @@ public struct RootFeature: Sendable {
 public struct RootView: View {
     // MARK: - Properties
     @Bindable var store: StoreOf<RootFeature>
-    @SharedReader(.inMemory("addButtonVisibility")) var addButtonVisibility: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // MARK: - Initialization
     public init(store: StoreOf<RootFeature>) {
@@ -177,7 +162,7 @@ public struct RootView: View {
     public var body: some View {
         ZStack {
             TabView(selection: $store.selectedTab.sending(\.view.tabSelected)) {
-                ManagedNavigationStack {
+                NavigationStack {
                     HomeView(
                         store: store.scope(state: \.home, action: \.internal.home)
                     )
@@ -190,7 +175,7 @@ public struct RootView: View {
                 .toolbarBackground(Color.neutral8, for: .tabBar)
                 #endif
 
-                ManagedNavigationStack {
+                NavigationStack {
                     SearchView(
                         store: store.scope(
                             state: \.search,
@@ -212,7 +197,7 @@ public struct RootView: View {
                     }
                     .tag(Tab.add)
 
-                ManagedNavigationStack {
+                NavigationStack {
                     NotificationsView(
                         store: store.scope(
                             state: \.notifications,
@@ -228,7 +213,7 @@ public struct RootView: View {
                 .toolbarBackground(Color.neutral8, for: .tabBar)
                 #endif
 
-                ManagedNavigationStack {
+                NavigationStack {
                     ProfileView(
                         store: store.scope(
                             state: \.profile,
@@ -242,7 +227,6 @@ public struct RootView: View {
                 .tag(Tab.profile)
                 #if os(iOS)
                 .toolbarBackground(Color.neutral8, for: .tabBar)
-                .toolbar(addButtonVisibility ? .visible : .hidden, for: .tabBar)
                 #endif
             }
 
@@ -260,13 +244,14 @@ public struct RootView: View {
                     wobbleMenuView
                 }
 
-                if addButtonVisibility {
+                if store.showsAddButton {
                     AddButton {
                         store.send(.view(.addButtonPressed))
                     }
                 }
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
+            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: store.showsWobbleMenu)
             .ignoresSafeArea(.keyboard)
         }
         .overlay {
@@ -295,22 +280,13 @@ public struct RootView: View {
             .onTapGesture {
                 store.send(
                     .view(.hideProfileActionsList),
-                    animation: .easeIn(duration: 0.2)
+                    animation: reduceMotion ? nil : .easeIn(duration: 0.2)
                 )
             }
             .overlay(alignment: .topTrailing) {
-                ProfileActionsList(
-                    editButtonPressed: {
-                        store.send(.view(.editButtonPressed))
-                    },
-                    shareButtonPressed: {
-                        store.send(.view(.shareButtonPressed))
-                    },
-                    replaceButtonPressed: {},
-                    removeButtonPressed: {
-                        store.send(.view(.removeButtonPressed))
-                    }
-                )
+                ProfileActionsList(store: store.scope(state: \.profile, action: \.internal.profile)) {
+                    store.send(.view(.editButtonPressed))
+                }
             }
     }
 
@@ -319,7 +295,6 @@ public struct RootView: View {
         Image("WobbleMenu", bundle: .module)
             .frame(width: 180, height: 150)
             .scaledToFill()
-            .transition(.opacity.combined(with: .scale))
             .overlay {
                 VStack(spacing: 30) {
                     Button(action: {
@@ -346,10 +321,7 @@ public struct RootView: View {
                 .padding(.bottom, 30)
                 .padding(.horizontal, 20)
             }
-            .animation(
-                .spring(response: 0.3, dampingFraction: 0.8),
-                value: store.showsWobbleMenu
-            )
+            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
     }
 }
 

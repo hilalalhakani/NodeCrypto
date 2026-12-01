@@ -10,6 +10,7 @@ import StyleGuide
 import SwiftUI
 import ComposableArchitecture
 import SharedModels
+import SharedViews
 
 @Reducer
 public struct PlayerViewReducer {
@@ -36,7 +37,7 @@ public struct PlayerViewReducer {
             self.areControlsHidden = areControlsHidden
             self.nft = nft
             self.sliderState = sliderState
-            self.volume = volume
+            self.volume = volume.isFinite ? min(1, max(0, volume)) : 0
         }
     }
 
@@ -52,6 +53,7 @@ public struct PlayerViewReducer {
         case delegate(DelegateAction)
         case hideControlsButtonTapped
         case onAppear
+        case playbackStatusChanged(AVPlayer.TimeControlStatus)
         case playPauseButtonTapped
         case showControlsTapped
         case slider(CustomSliderReducer.Action)
@@ -72,6 +74,7 @@ public struct PlayerViewReducer {
         Reduce { state, action in
             switch action {
             case .binding(\.volume):
+                state.volume = state.volume.isFinite ? min(1, max(0, state.volume)) : 0
                 player.setVolume(Float(state.volume))
                 return .none
                 
@@ -87,6 +90,19 @@ public struct PlayerViewReducer {
 
             case .onAppear:
                 player.load(state.nft.videoURL)
+                player.setVolume(Float(state.volume))
+                return .run { [player] send in
+                    await withTaskCancellationHandler {
+                        for await status in await player.timeControlStatus() {
+                            await send(.playbackStatusChanged(status))
+                        }
+                    } onCancel: {
+                        player.destroy()
+                    }
+                }
+
+            case let .playbackStatusChanged(status):
+                state.isPlaying = status != .paused
                 return .none
 
             case .playPauseButtonTapped:
@@ -112,7 +128,9 @@ public struct PlayerViewReducer {
 
 public struct PlayerView: View {
     // MARK: - Properties
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable public var store: StoreOf<PlayerViewReducer>
+    @State private var videoReady = false
 
     // MARK: - Initialization
     public init(store: StoreOf<PlayerViewReducer>) {
@@ -121,20 +139,27 @@ public struct PlayerView: View {
 
     // MARK: - Body
     public var body: some View {
-        VideoPlayerView()
-            .ignoresSafeArea()
-            .background {
-                Color.black
-                    .ignoresSafeArea()
+        ZStack {
+            Color.black
+            VideoPlayerView { videoReady = $0 }
+            if !videoReady {
+                RemoteImageView(store.nft.image)
+                    .aspectRatio(contentMode: .fit)
+                    .accessibilityHidden(true)
             }
+        }
+            .ignoresSafeArea()
             .onTapGesture {
                 showControlsTapped()
             }
-            .safeAreaInset(edge: .bottom) {
+            .accessibilityLabel(Text("Show playback controls", bundle: .module))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { showControlsTapped() }
+            .overlay {
                 controlsOverlay
             }
             .task {
-                await onAppear()
+                await store.send(.onAppear).finish()
             }
     }
     
@@ -152,7 +177,7 @@ public struct PlayerView: View {
             Spacer()
 
             VStack(spacing: 7) {
-                ItemDetails()
+                ItemDetails(nft: store.nft)
 
                 VStack(spacing: 10) {
                     HStack {
@@ -192,7 +217,9 @@ public struct PlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .opacity(store.areControlsHidden ? 0 : 1)
-        .animation(.easeInOut(duration: 0.3), value: store.areControlsHidden)
+        .allowsHitTesting(!store.areControlsHidden)
+        .accessibilityHidden(store.areControlsHidden)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: store.areControlsHidden)
     }
 
     @ViewBuilder
@@ -226,9 +253,6 @@ public struct PlayerView: View {
         store.send(.hideControlsButtonTapped)
     }
 
-    private func onAppear() async {
-        store.send(.onAppear)
-    }
 }
 
 // MARK: - Preview

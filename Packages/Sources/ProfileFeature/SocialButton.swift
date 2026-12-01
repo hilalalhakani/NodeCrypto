@@ -11,6 +11,7 @@ import SwiftUI
 struct SocialButton: View {
     let action: () -> Void
     let imageResource: ImageResource
+    let label: String
     var body: some View {
         Button(
             action: action,
@@ -26,5 +27,6 @@ struct SocialButton: View {
                     }
             }
         )
+        .accessibilityLabel(Text(verbatim: label))
     }
 }

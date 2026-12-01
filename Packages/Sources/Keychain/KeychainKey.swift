@@ -1,95 +1,50 @@
-//
-//  File.swift
-//
-//
-//  Created by Hilal Hakkani on 21/04/2024.
-//
-import Combine
-import Foundation
 import ComposableArchitecture
-import Dependencies
+import Foundation
 
-extension SharedReaderKey {
-    public static func keychain<Value: Codable & Sendable & Equatable>(_ key: KeychainKey) -> Self
-    where Self == SharedKeychainKey<Value?> {
+public extension SharedReaderKey {
+    static func keychain<Value: Codable & Sendable & Equatable>(_ key: KeychainKey) -> Self
+    where Self == SharedKeychainKey<Value> {
         SharedKeychainKey(key: key)
     }
 }
 
-public struct SharedKeychainKey<Value: Codable & Sendable & Equatable>: SharedKey {
-    let key: KeychainKey
-    @Dependency(\.keychainManager) var keychainManager
+public struct SharedKeychainKey<Item: Codable & Sendable & Equatable>: SharedKey, Hashable {
+    public typealias Value = Item?
+    private let key: KeychainKey
+    @Dependency(\.keychainManager) private var keychainManager
 
-    public init(key: KeychainKey) {
-        self.key = key
+    public init(key: KeychainKey) { self.key = key }
+
+    public func subscribe(context: LoadContext<Value>, subscriber: SharedSubscriber<Value>) -> SharedSubscription {
+        SharedSubscription {}
     }
 
-    public func subscribe(
-      context _: LoadContext<Value>, subscriber _: SharedSubscriber<Value>
-    ) -> SharedSubscription {
-      SharedSubscription {}
-    }
-
-    public func load(context _: LoadContext<Value>, continuation: LoadContinuation<Value>) {
-        guard let data = try? keychainManager.get(key), !data.isEmpty else {
+    public func load(context: LoadContext<Value>, continuation: LoadContinuation<Value>) {
+        do {
+            let data = try keychainManager.get(key)
+            guard !data.isEmpty else { return continuation.resumeReturningInitialValue() }
+            continuation.resume(returning: try JSONDecoder().decode(Value.self, from: data))
+        } catch KeychainManager.Error.itemNotFound {
             continuation.resumeReturningInitialValue()
-            return
-        }
-        if let value = try? JSONDecoder().decode(Value.self, from: data) {
-            continuation.resume(returning: value)
-        } else {
-            continuation.resumeReturningInitialValue()
+        } catch {
+            continuation.resume(throwing: error)
         }
     }
 
     public func save(_ value: Value, context: SaveContext, continuation: SaveContinuation) {
-        func isNil<T>(_ value: T) -> Bool {
-            let mirror = Mirror(reflecting: value)
-            return mirror.displayStyle == .optional && mirror.children.isEmpty
+        do {
+            if let value {
+                try keychainManager.set(JSONEncoder().encode(value), key)
+            } else {
+                try keychainManager.delete(key)
+            }
+            continuation.resume()
+        } catch {
+            continuation.resume(throwing: error)
         }
-
-        if isNil(value) {
-            try? keychainManager.delete(key: key)
-        } else {
-            guard let data = try? JSONEncoder().encode(value) else { return }
-            try? keychainManager.set(data, key)
-        }
-        continuation.resume()
     }
 
+    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key }
 
-//    public func save(_ value: Value, immediately: Bool) {
-//        func isNil<T>(_ value: T) -> Bool {
-//            let mirror = Mirror(reflecting: value)
-//            return mirror.displayStyle == .optional && mirror.children.isEmpty
-//        }
-//        if isNil(value) {
-//            try? keychainManager.delete(key: key)
-//        } else {
-//            guard let data = try? JSONEncoder().encode(value) else { return }
-//            try? keychainManager.set(data, key)
-//        }
-//    }
-//
-//    public func load(initialValue: Value?) -> Value? {
-//        guard let data = try? keychainManager.get(key) else { return nil }
-//        return try? JSONDecoder().decode(Value.self, from: data)
-//    }
-//
-//    public func subscribe(
-//        initialValue: Value?,
-//        didSet receiveValue: @escaping (Value?) -> Void
-//    ) -> SharedSubscription {
-//        SharedSubscription {}
-//    }
-}
-
-extension SharedKeychainKey: Hashable, Sendable {
-    public static func == (lhs: SharedKeychainKey<Value>, rhs: SharedKeychainKey<Value>) -> Bool {
-        lhs.key == rhs.key
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(key)
-    }
+    public func hash(into hasher: inout Hasher) { hasher.combine(key) }
 }

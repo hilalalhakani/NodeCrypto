@@ -51,3 +51,9 @@
 
 /* Broken NFT thumbnail accessibility label. */
 "NFT artwork unavailable" = "NFT artwork unavailable";
+
+"Title" = "Title";
+"Sort by" = "Sort by";
+"Collection" = "Collection";
+"Could not load collection" = "Could not load collection";
+"Retry" = "Retry";

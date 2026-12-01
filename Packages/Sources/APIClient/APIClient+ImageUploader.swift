@@ -1,12 +1,5 @@
-//
-//  File.swift
-//  
-//
-//  Created by Hilal Hakkani on 20/07/2024.
 import Foundation
-import Dependencies
-@_exported import SharedModels
-import Dependencies
+import SharedModels
 
 extension APIClient {
     public struct ImageUploader: Sendable {

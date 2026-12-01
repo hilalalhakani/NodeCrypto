@@ -27,17 +27,19 @@ struct PopUpModifier: ViewModifier {
   func body(content: Content) -> some View {
     ZStack {
       content
+        .accessibilityHidden(isPresented)
+        .allowsHitTesting(!isPresented)
         .zIndex(0)
 
       if isPresented {
           Color.neutral1
               .opacity(colorScheme == .dark ? 0.75 : 0.5)
           .ignoresSafeArea()
-          .transition(.opacity.animation(.easeInOut))
+          .transition(.opacity)
           .zIndex(1)
 
         VStack(spacing: 0) {
-          Text("This page will open another application.", bundle: .module)
+          Text("Open this local demo wallet?", bundle: .module)
             .multilineTextAlignment(.center)
             .foregroundStyle(Color.neutral2)
             .font(Font(FontName.poppinsRegular, size: 12))
@@ -47,7 +49,7 @@ struct PopUpModifier: ViewModifier {
             Button(
                 action: confirmAction,
                 label: {
-                    Text("Open")
+                    Text("Open", bundle: .module)
                         .font(Font(FontName.dmSansBold, size: 14))
                         .frame(width: 160)
                 }
@@ -61,7 +63,7 @@ struct PopUpModifier: ViewModifier {
             Button(
                 action: cancelAction,
                 label: {
-                    Text("Cancel")
+                    Text("Cancel", bundle: .module)
                         .font(Font(FontName.dmSansBold, size: 14))
                         .frame(width: 160)
                 }
@@ -83,7 +85,8 @@ struct PopUpModifier: ViewModifier {
           Color.connectWalletAlertBackground
             .clipShape(RoundedRectangle(cornerRadius: 32, style: .circular))
         )
-        .animation(.easeInOut, value: self.isPresented)
+        .transition(.opacity)
+        .accessibilityAddTraits(.isModal)
         .zIndex(2)
       }
     }

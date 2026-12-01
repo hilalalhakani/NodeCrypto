@@ -31,7 +31,7 @@ struct AboutMeItemView: View {
                 .padding(.horizontal, 12)
 
             VStack(alignment: .leading) {
-                Text(title)
+                Text(LocalizedStringKey(title), bundle: .module)
                     .foregroundStyle(Color.neutral3)
                     .font(.custom(FontName.poppinsRegular.rawValue, size: 12))
                 Text(count)

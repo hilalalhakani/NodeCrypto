@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import Foundation
+import SharedModels
 import TCAHelpers
 
 @Reducer
@@ -18,7 +19,23 @@ public struct ItemDetailsFeature: Sendable {
         public var isPutOnSale: Bool = true
         @Presents public var collectible: CollectibleFeature.State? = nil
         
-        public init() {}
+        public let imageData: [Data]
+
+        public init(imageData: [Data] = []) {
+            self.imageData = imageData
+        }
+
+        var normalizedPrice: String {
+            price.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        }
+
+        var canContinue: Bool {
+            guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            guard isPutOnSale else { return true }
+            let number = normalizedPrice
+            return number.range(of: #"^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$"#, options: .regularExpression) != nil
+                && (Decimal(string: number, locale: Locale(identifier: "en_US_POSIX")) ?? 0) > 0
+        }
     }
 
     @CasePathable
@@ -49,7 +66,7 @@ public struct ItemDetailsFeature: Sendable {
     }
 
     @CasePathable
-    public enum DelegateAction: Sendable {}
+    public enum DelegateAction: Sendable { case listingCreated }
 
     @Dependency(\.dismiss) var dismiss
 
@@ -60,7 +77,19 @@ public struct ItemDetailsFeature: Sendable {
                 return .run { _ in await dismiss() }
                 
             case .view(.nextButtonTapped):
-                state.collectible = CollectibleFeature.State()
+                guard state.canContinue, state.collectible == nil else { return .none }
+                let draft = ListingDraft(
+                    name: state.label.trimmingCharacters(in: .whitespacesAndNewlines),
+                    description: state.description,
+                    price: state.isPutOnSale ? state.normalizedPrice : "",
+                    currency: state.currency,
+                    royalties: state.royalties,
+                    isFixedPrice: state.isFixedPrice,
+                    isUnlockOncePurchased: state.isUnlockOncePurchased,
+                    isPutOnSale: state.isPutOnSale,
+                    collectionID: ""
+                )
+                state.collectible = .init(draft: draft, imageData: state.imageData)
                 return .none
                 
             case .view(.fixedPriceTapped):
@@ -99,6 +128,9 @@ public struct ItemDetailsFeature: Sendable {
                 state.isPutOnSale = val
                 return .none
                 
+            case .internal(.collectible(.presented(.delegate(.listingCreated)))):
+                return .send(.delegate(.listingCreated))
+
             case .internal(.collectible):
                 return .none
                 

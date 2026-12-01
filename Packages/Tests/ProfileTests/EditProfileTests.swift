@@ -1,199 +1,129 @@
 import ComposableArchitecture
-import Combine
-import Dependencies
+import Foundation
 import ProfileFeature
 import SharedModels
-import Testing
-import Foundation
 import SwiftUI
-import APIClient
+import Testing
 
 @MainActor
 struct EditProfileFeatureTests {
+    @Test func savesTextAndSocialHandlesWithoutUploading() async {
+        let store = TestStore(initialState: EditProfileFeature.State(user: .mock1)) { EditProfileFeature() }
 
-    @Test func testUpdateProfileSuccess() async {
-        @Shared(.user) var user = .mock1
+        await store.send(.internal(.didUpdateName("Ada "))) { $0.user.fullName = "Ada " }
+        await store.send(.internal(.didUpdateName("Ada Lovelace "))) { $0.user.fullName = "Ada Lovelace " }
+        await store.send(.internal(.didUpdateBio(" Notes "))) { $0.user.profileDescription = " Notes " }
+        await store.send(.internal(.didUpdateEmail(" contact@example.com "))) { $0.user.email = " contact@example.com " }
+        await store.send(.internal(.didUpdateTwitter("ada"))) { $0.user.twitterHandle = "ada" }
+        await store.send(.internal(.didUpdateInstagram("artist"))) { $0.user.instagramHandle = "artist" }
+        await store.send(.internal(.didUpdateTwitter(""))) { $0.user.twitterHandle = nil }
 
-        let image = Image(systemName: "lock.fill")
-        let data = Data()
-        let lockIsolated = LockIsolated<CheckedContinuation<String, any Error>?>(nil)
-        let imageURLString = "https://example.com/new-image.jpg"
-
-        let store = TestStore(
-          initialState: EditProfileFeature.State(user: .mock1)
-        ) {
-          EditProfileFeature()
-        } withDependencies: {
-            $0.apiClient.imageUploader.uploadImage = { (data: Data) async throws -> String in
-              try await withCheckedThrowingContinuation { cont in
-                  lockIsolated.withValue({ $0 = cont })
-              }
-          }
-        }
-
-        // Simulate picking an image
-        await store.send(.internal(.imagePicker(.delegate(.loadSingleImage(image, data))))) {
-            $0.userImageData = data
-            $0.userImage = image
-        }
-
-        // Simulate tapping the "Submit" button
-        await store.send(.view(.submitButtonTapped))
-
-        // Hide the checkmark
-        await store.receive(\.internal.showProfileUpdatedCheckmark, false) {
-            $0.isProfileSubmitted = false
-        }
-
-        // Disable the view
-        await store.receive(\.internal.disableList, true) {
-            $0.isDisabled = true
-        }
-
-        // Return a response
-       lockIsolated.value?.resume(with: .success(imageURLString))
-
-        // Enable the list
-        await store.receive(\.internal.imageUploadResponse.success, imageURLString) {
-            $0.user.profileImage = imageURLString
-        }
-
-        // Show the checkmark
-        await store.receive(\.internal.showProfileUpdatedCheckmark, true) {
+        await store.send(.view(.submitButtonTapped)) {
+            $0.user.fullName = "Ada Lovelace"
+            $0.user.email = "contact@example.com"
+            $0.user.profileDescription = "Notes"
             $0.isProfileSubmitted = true
         }
-
-        await store.receive(\.internal.disableList, false) {
-            $0.isDisabled = false
-        }
-
-    }
-
-    @Test func testUpdateProfileFailure() async {
-        @Shared(.user) var user = .mock1
-
-        let image = Image(systemName: "lock.fill")
-        let data = Data()
-        let lockIsolated = LockIsolated<CheckedContinuation<String, any Error>?>(nil)
-        let error = NSError(domain: "test", code: 1)
-
-        let store = TestStore(
-          initialState: EditProfileFeature.State(user: .mock1)
-        ) {
-          EditProfileFeature()
-        } withDependencies: {
-            $0.apiClient.imageUploader.uploadImage = { (data: Data) async throws -> String in
-              try await withCheckedThrowingContinuation { cont in
-                  lockIsolated.withValue({ $0 = cont })
-              }
-          }
-        }
-
-        // Simulate picking an image
-        await store.send(.internal(.imagePicker(.delegate(.loadSingleImage(image, data))))) {
-            $0.userImageData = data
-            $0.userImage = image
-        }
-
-        // Simulate tapping the "Submit" button
-        await store.send(.view(.submitButtonTapped))
-
-        // Hide the checkmark
-        await store.receive(\.internal.showProfileUpdatedCheckmark, false) {
+        await store.receive(\.delegate.saved, store.state.user)
+        await store.send(.internal(.didUpdateName("Ada"))) {
+            $0.user.fullName = "Ada"
             $0.isProfileSubmitted = false
         }
-
-        // Disable the view
-        await store.receive(\.internal.disableList, true) {
-            $0.isDisabled = true
-        }
-
-        // Return a response
-       lockIsolated.value?.resume(with: .failure(error))
-
-        // Enable the list
-        await store.receive(\.internal.imageUploadResponse) {
-            $0.alert = AlertState {
-                TextState("Image Upload Failed")
-            } actions: {
-                ButtonState(action: .dismissAlert) {
-                    TextState("OK")
-                }
-            } message: {
-                TextState("The operation couldn’t be completed. (test error 1.)")
-            }
-        }
-
-        // Show the checkmark
-        await store.receive(\.internal.showProfileUpdatedCheckmark, true) {
-            $0.isProfileSubmitted = true
-        }
-
-        await store.receive(\.internal.disableList, false) {
-            $0.isDisabled = false
-        }
-
     }
 
-
-    @Test func testRemoveImage() async {
-        let store = TestStore(
-            initialState: EditProfileFeature.State(user: .mock1)
-        ) {
+    @Test func uploadFailurePreservesDraftAndRetryCommitsOnce() async {
+        let data = Data([1, 2])
+        let image = Image(systemName: "photo")
+        let savedImage = "nodecrypto-avatar:///image"
+        let store = TestStore(initialState: EditProfileFeature.State(user: .mock1)) {
             EditProfileFeature()
+        } withDependencies: {
+            $0.apiClient.imageUploader.uploadImage = { _ in throw SaveError.failed }
         }
 
-        await store.send(.view(.removeImageButtonTapped)) {
+        await store.send(.internal(.imagePicker(.delegate(.loadSingleImage(image, data))))) {
+            $0.userImageData = data
+            $0.userImage = image
+        }
+
+        await store.send(.view(.submitButtonTapped)) { $0.isDisabled = true }
+        await store.receive(\.internal.imageUploadResponse.failure) {
+            $0.isDisabled = false
             $0.alert = AlertState {
-                TextState("Remove Profile Image")
+                TextState("Couldn’t save image")
             } actions: {
-                ButtonState(role: .destructive, action: .confirmRemoveImage) {
-                    TextState("Remove")
-                }
-                ButtonState(role: .cancel, action: .dismissAlert) {
-                    TextState("Cancel")
-                }
+                ButtonState(action: .dismissAlert) { TextState("OK") }
             } message: {
-                TextState("Are you sure you want to remove your profile image?")
+                TextState(verbatim: SaveError.failed.localizedDescription)
             }
         }
+        #expect(!store.state.isProfileSubmitted)
+        #expect(store.state.userImageData == data)
+        await store.send(.internal(.alert(.dismiss))) { $0.alert = nil }
 
-        await store.send(.internal(.alert(.presented(.confirmRemoveImage)))) {
-            $0.alert = nil
+        store.dependencies.apiClient.imageUploader.uploadImage = { bytes in
+            #expect(bytes == data)
+            return savedImage
+        }
+        await store.send(.view(.submitButtonTapped)) { $0.isDisabled = true }
+        await store.receive(\.internal.imageUploadResponse.success, savedImage) {
+            $0.user.profileImage = savedImage
+            $0.userImageData = nil
+            $0.userImage = nil
+            $0.isDisabled = false
+            $0.isProfileSubmitted = true
+        }
+        await store.receive(\.delegate.saved, store.state.user)
+    }
+
+    @Test func repeatedSubmitWhileSavingIsIgnored() async {
+        var state = EditProfileFeature.State(user: .mock1)
+        state.isDisabled = true
+        state.userImageData = Data([1])
+        let store = TestStore(initialState: state) { EditProfileFeature() }
+        await store.send(.view(.submitButtonTapped))
+    }
+
+    @Test func waitsForImageSelectionAndRestoresSavedAvatarOnDeselection() async {
+        var state = EditProfileFeature.State(user: .mock1)
+        state.imagePicker.isLoading = true
+        state.userImage = Image(systemName: "photo")
+        state.userImageData = Data([7])
+        let store = TestStore(initialState: state) { EditProfileFeature() }
+        await store.send(.view(.submitButtonTapped))
+        await store.send(.view(.removeImageButtonTapped))
+        await store.send(.internal(.imagePicker(.selectedSinglePhoto(nil)))) {
+            $0.imagePicker.isLoading = false
+        }
+        await store.receive(\.internal.imagePicker.delegate) {
             $0.userImage = nil
             $0.userImageData = nil
-            $0.user.profileImage = User.mock1.profileImage
         }
+        #expect(store.state.user.profileImage == User.mock1.profileImage)
     }
 
-    @Test func testUpdateFields() async {
-        let store = TestStore(
-            initialState: EditProfileFeature.State(user: .mock1)
-        ) {
-            EditProfileFeature()
+    @Test func removingImageOnlyAffectsDraftUntilSave() async {
+        let store = TestStore(initialState: EditProfileFeature.State(user: .mock1)) { EditProfileFeature() }
+        let alert = AlertState<EditProfileFeature.Action.Alert> {
+            TextState("Remove Profile Image")
+        } actions: {
+            ButtonState(role: .destructive, action: .confirmRemoveImage) { TextState("Remove") }
+            ButtonState(role: .cancel, action: .dismissAlert) { TextState("Cancel") }
+        } message: {
+            TextState("Are you sure you want to remove your profile image?")
         }
-
-        await store.send(.internal(.didUpdateName("New Name"))) {
-            $0.user.fullName = "New Name"
+        await store.send(.view(.removeImageButtonTapped)) { $0.alert = alert }
+        await store.send(.internal(.alert(.presented(.dismissAlert)))) { $0.alert = nil }
+        await store.send(.view(.removeImageButtonTapped)) { $0.alert = alert }
+        await store.send(.internal(.alert(.presented(.confirmRemoveImage)))) {
+            $0.alert = nil
+            $0.user.profileImage = ""
         }
-
-        await store.send(.internal(.didUpdateBio("New Bio"))) {
-            $0.user.profileDescription = "New Bio"
-        }
-
-        await store.send(.internal(.didUpdateEmail("test@example.com"))) {
-            $0.user.email = "test@example.com"
-        }
+        #expect(!store.state.isProfileSubmitted)
     }
 
-    @Test func testNavigationFlow() async {
-        let store = TestStore(
-            initialState: EditProfileFeature.State(user: .mock1)
-        ) {
-            EditProfileFeature()
-        }
-
-        await store.send(\.view.backButtonTapped)
-        await store.receive(\.delegate.didTapBack)
+    enum SaveError: LocalizedError {
+        case failed
+        var errorDescription: String? { "Disk full" }
     }
 }

@@ -16,7 +16,7 @@ class PlayerUIView: UIView {
         return AVPlayerLayer.self
     }
 
-    private var playerLayer: AVPlayerLayer {
+    var playerLayer: AVPlayerLayer {
         return self.layer as! AVPlayerLayer
     }
 
@@ -24,6 +24,8 @@ class PlayerUIView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
         initializePlayer()
     }
 
@@ -32,14 +34,10 @@ class PlayerUIView: UIView {
     }
 
     private func initializePlayer() {
+        playerLayer.backgroundColor = nil
+        playerLayer.isOpaque = false
         playerLayer.player = videoPlayer.player()
-        playerLayer.videoGravity = .resize
-        playerLayer.player?.play()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        playerLayer.frame = self.bounds
+        playerLayer.videoGravity = .resizeAspect
     }
 }
 
@@ -47,7 +45,7 @@ class PlayerUIView: UIView {
 import AppKit
 
 class PlayerNSView: NSView {
-    private let playerLayer = AVPlayerLayer()
+    let playerLayer = AVPlayerLayer()
 
     @Dependency(\.videoPlayer) var videoPlayer
 
@@ -63,14 +61,10 @@ class PlayerNSView: NSView {
     }
 
     private func initializePlayer() {
+        playerLayer.backgroundColor = nil
+        playerLayer.isOpaque = false
         playerLayer.player = videoPlayer.player()
-        playerLayer.videoGravity = .resize
-        playerLayer.player?.play()
-    }
-
-    override func layout() {
-        super.layout()
-        playerLayer.frame = self.bounds
+        playerLayer.videoGravity = .resizeAspect
     }
 }
 #endif

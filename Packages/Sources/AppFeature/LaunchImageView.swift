@@ -13,7 +13,6 @@ struct LaunchImageView: View {
             .resizable()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
-            .transition(.opacity.animation(.easeInOut))
     }
 }
 

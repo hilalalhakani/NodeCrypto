@@ -9,22 +9,23 @@ import StyleGuide
 import SwiftUI
 
 struct ProfileTextField: View {
-    let title: String
+    let title: LocalizedStringKey
     @Binding var text: String
     var textFieldHeight: CGFloat = 48
     var overlayImageName: String? = nil
-    var accessoryViewTapped: (() -> Void)?
 
     var body: some View {
 
         VStack(alignment: .leading, spacing: 12) {
-            Text(title)
+            Text(title, bundle: .module)
                 .foregroundStyle(Color.neutral5)
                 .font(.custom(FontName.poppinsBold.rawValue, size: 12))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            TextField("", text: $text, axis: .vertical)
-                .lineLimit(2)
-                .padding(.horizontal, 16)
+            TextField("", text: $text, prompt: Text(title, bundle: .module), axis: .vertical)
+                .accessibilityLabel(Text(title, bundle: .module))
+                .lineLimit(textFieldHeight > 48 ? 2...3 : 1...1)
+                .padding(.leading, 16)
+                .padding(.trailing, overlayImageName == nil ? 16 : 44)
                 .frame(height: textFieldHeight)
                 .background(Color.neutral8)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -32,12 +33,10 @@ struct ProfileTextField: View {
                 .textFieldStyle(.plain)
                 .overlay(alignment: .trailing) {
                     if let overlayImageName {
-                        Button(action: { accessoryViewTapped?() }) {
-                            Image(overlayImageName, bundle: .module)
-                                .frame(width: 16, height: 16)
-                        }
-                        .padding(.trailing, 16)
-                        .frame(height: textFieldHeight)
+                        Image(overlayImageName, bundle: .module)
+                            .frame(width: 16, height: 16)
+                            .padding(.trailing, 16)
+                            .accessibilityHidden(true)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -46,5 +45,5 @@ struct ProfileTextField: View {
 }
 
 #Preview {
-    ProfileTextField(title: "Display Name", text: .constant(""))
+    ProfileTextField(title: "DISPLAY NAME", text: .constant(""))
 }

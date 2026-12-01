@@ -1,26 +1,20 @@
-//
-//  KeyChainManager+test.swift
-//  Main
-//
-//  Created by Hilal Hakkani on 30/12/2024.
-//
+import ComposableArchitecture
 import Foundation
 
 public extension KeychainManager {
     static func test() -> Self {
-        .init { _, _ in
-
-        } delete: { _ in
-
-
+        let items = LockIsolated<[KeychainKey: Data]>([:])
+        return Self { value, key in
+            items.withValue { $0[key] = value }
+        } delete: { key in
+            items.withValue { $0[key] = nil }
         } deleteAll: {
-
-        } get: { _ in
-            
-            Data()
-        } contains: { _ in
-
-            true
+            items.withValue { $0.removeAll() }
+        } get: { key in
+            guard let data = items.value[key] else { throw Error.itemNotFound }
+            return data
+        } contains: { key in
+            items.value[key] != nil
         }
     }
 }

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Security
 import ComposableArchitecture
 import Dependencies
 
@@ -17,12 +18,12 @@ public struct KeychainManager: Sendable {
     public var get: @Sendable (_ key: KeychainKey) throws -> Data
     public var contains: @Sendable (_ key: KeychainKey) throws -> Bool
 
-    public enum Error: Swift.Error, Equatable {
+    public enum Error: LocalizedError, Equatable {
         case securityError(OSStatus)
         case operationError
         case itemNotFound
 
-        var localizedDescription: String {
+        public var errorDescription: String? {
             switch self {
             case .operationError:
                 return "Error performing operation in keychain"
@@ -56,6 +57,6 @@ public extension DependencyValues {
 }
 
 extension KeychainManager: DependencyKey {
-    public static let testValue: KeychainManager = .test()
+    public static var testValue: KeychainManager { .test() }
     public static var liveValue: KeychainManager { .live(service: "Node-Crypto") }
 }

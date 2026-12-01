@@ -21,13 +21,12 @@ struct RootTests {
     }
 
     @Test
-    func test_tabSelected_add_triggers_addButtonPressed() async {
+    func test_addTabOpensMenuWithoutChangingTab() async {
         let store = TestStore(initialState: RootFeature.State()) {
             RootFeature()
         }
 
-        await store.send(.view(.tabSelected(.add)))
-        await store.receive(\.view.addButtonPressed) {
+        await store.send(.view(.tabSelected(.add))) {
             $0.showsWobbleMenu = true
         }
     }
@@ -91,5 +90,70 @@ struct RootTests {
         await store.send(.internal(.profile(.delegate(.menuButtonPressed)))) {
             $0.showsProfileActionsList = true
         }
+    }
+
+    @Test func changingTabsDismissesOpenMenus() async {
+        let store = TestStore(initialState: RootFeature.State(showsProfileActionsList: true, showsWobbleMenu: true)) {
+            RootFeature()
+        }
+        await store.send(.view(.tabSelected(.profile))) {
+            $0.selectedTab = .profile
+            $0.showsWobbleMenu = false
+            $0.showsProfileActionsList = false
+        }
+    }
+
+    @Test func goHomeFromNotifications() async {
+        let store = TestStore(initialState: RootFeature.State(selectedTab: .notifications)) { RootFeature() }
+        await store.send(.internal(.notifications(.delegate(.goHome)))) { $0.selectedTab = .home }
+    }
+
+    @Test func completedListingOpensCreatedSectionAndSchedulesReload() async {
+        var state = RootFeature.State()
+        state.create = .init(pickerMode: .single)
+        let store = TestStore(initialState: state) { RootFeature() }
+        await store.send(.internal(.create(.presented(.delegate(.listingCreated))))) {
+            $0.create = nil
+            $0.selectedTab = .profile
+            $0.profile.selectedTitle = "Created"
+            $0.profile.refreshID = 1
+        }
+    }
+
+    @Test func repeatedCreateEventsPreserveTheOpenDraft() async {
+        var state = RootFeature.State()
+        state.create = .init(pickerMode: .multiple)
+        let store = TestStore(initialState: state) { RootFeature() }
+        await store.send(.view(.createSingleButtonTapped))
+        await store.send(.view(.createMultipleButtonTapped))
+    }
+
+    @Test func dismissingCreateKeepsPreviousTab() async {
+        var state = RootFeature.State(selectedTab: .search)
+        state.create = .init(pickerMode: .multiple)
+        let store = TestStore(initialState: state) { RootFeature() }
+        await store.send(.internal(.create(.dismiss))) { $0.create = nil }
+        #expect(store.state.selectedTab == .search)
+    }
+
+    @Test func editingRequiresAUserAndPoppingRestoresAddButton() async {
+        let state = RootFeature.State(showsProfileActionsList: true, selectedTab: .profile)
+        state.profile.$user = Shared(value: nil)
+        let store = TestStore(initialState: state) { RootFeature() }
+        await store.send(.view(.editButtonPressed)) { $0.showsProfileActionsList = false }
+        #expect(store.state.showsAddButton)
+
+        let signedIn = RootFeature.State(showsProfileActionsList: true, selectedTab: .profile)
+        signedIn.profile.$user = Shared(value: .mock1)
+        let signedInStore = TestStore(initialState: signedIn) { RootFeature() }
+        await signedInStore.send(.view(.editButtonPressed)) {
+            $0.showsProfileActionsList = false
+            $0.profile.editProfile = .init(user: .mock1)
+        }
+        #expect(!signedInStore.state.showsAddButton)
+        await signedInStore.send(.internal(.profile(.internal(.editProfile(.dismiss))))) {
+            $0.profile.editProfile = nil
+        }
+        #expect(signedInStore.state.showsAddButton)
     }
 }

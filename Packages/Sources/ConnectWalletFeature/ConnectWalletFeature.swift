@@ -13,7 +13,7 @@ public struct ConnectWalletFeature: Sendable {
   // MARK: - State
   @ObservableState
   public struct State: Equatable, Sendable {
-    public var showPopup = false
+    public var showPopup: Bool { selectedWallet != nil }
     public var selectedWallet: WalletType? = .none
     @Presents public var connectWallet: ConnectingWalletViewReducer.State?
     public init() {}
@@ -71,16 +71,14 @@ public struct ConnectWalletFeature: Sendable {
         switch action {
         case .onButtonSelect(let wallet):
           state.selectedWallet = wallet
-          state.showPopup = true
           return .none
         case .cancelButtonPressed:
-          state.showPopup = false
+          state.selectedWallet = nil
           return .none
         case .openButtonPressed:
-          state.showPopup = false
-          if let selectedWallet = state.selectedWallet {
-            state.connectWallet = .init(wallet: selectedWallet)
-          }
+          guard let wallet = state.selectedWallet else { return .none }
+          state.selectedWallet = nil
+          state.connectWallet = .init(wallet: wallet)
           return .none
         case .popConnectingWalletView:
           state.connectWallet = nil
@@ -116,6 +114,7 @@ public struct ConnectWalletFeature: Sendable {
 public struct ConnectWalletView: View {
   // MARK: - Properties
   @Bindable var store: StoreOf<ConnectWalletFeature>
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   // MARK: - Initialization
   public init(store: StoreOf<ConnectWalletFeature>) {
@@ -142,7 +141,7 @@ public struct ConnectWalletView: View {
 
           Spacer()
 
-          ListView(didSelectButton: { store.send(.view(.onButtonSelect($0)), animation: .easeIn) })
+          ListView(didSelectButton: { store.send(.view(.onButtonSelect($0)), animation: reduceMotion ? nil : .easeInOut) })
             .frame(height: 350)
             .padding(.horizontal, 20)
 
@@ -160,10 +159,10 @@ public struct ConnectWalletView: View {
     .popup(
       isPresented: store.showPopup,
       confirmAction: {
-        store.send(.view(.openButtonPressed), animation: .easeIn)
+        store.send(.view(.openButtonPressed), animation: reduceMotion ? nil : .easeInOut)
       },
       cancelAction: {
-        store.send(.view(.cancelButtonPressed), animation: .easeIn)
+        store.send(.view(.cancelButtonPressed), animation: reduceMotion ? nil : .easeInOut)
       }
     )
   }

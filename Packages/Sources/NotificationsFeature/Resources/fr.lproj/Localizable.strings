@@ -15,3 +15,7 @@
 
 /* No comment provided by engineer. */
 "No notifications yet" = "Aucune notification pour l'instant";
+
+"Could not load notifications" = "Impossible de charger les notifications";
+"Retry" = "Réessayer";
+"Unfollow" = "Ne plus suivre";

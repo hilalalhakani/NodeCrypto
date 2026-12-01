@@ -1,202 +1,58 @@
-//
-//  OnboardingTests.swift
-//
-//
-//  Created by HH on 26/11/2023.
-//
-
 import ComposableArchitecture
-import CustomDump
-import DependenciesTestSupport
 import OnboardingFeature
+import TCAHelpers
 import Testing
 
-@Suite(.dependencies {
-    $0.defaultInMemoryStorage = .init()
-})
 @MainActor
 struct OnboardingTests {
-
     @Test
-    func forwardButtonAdvancesStep() async {
-        @Shared(.currentStep) var currentStep
+    func stepperStopsAtBothEnds() async {
+        let store = TestStore(initialState: OnboardingFeature.State()) { OnboardingFeature() }
 
-        let store = TestStore(
-            initialState: OnboardingStepperFeature.State()
-        ) {
-            OnboardingStepperFeature()
+        await store.send(\.view.onboardingStepper.view.onBackwardButtonPress)
+        for step in [OnboardingStep.step2, .step3, .step4] {
+            await store.send(\.view.onboardingStepper.view.onForwardButtonPress) {
+                $0.onboardingStepper.currentStep = step
+            }
         }
-
-        expectNoDifference(currentStep, .step1)
-
-        expectNoDifference(store.state.backwardButtonDisabled, true)
-        expectNoDifference(store.state.forwardButtonDisabled, false)
-
-        await store.send(.view(.onForwardButtonPress)) {
-            $0.backwardButtonDisabled = false
+        #expect(store.state.onboardingStepper.forwardButtonDisabled)
+        await store.send(\.view.onboardingStepper.view.onForwardButtonPress)
+        for step in [OnboardingStep.step3, .step2, .step1] {
+            await store.send(\.view.onboardingStepper.view.onBackwardButtonPress) {
+                $0.onboardingStepper.currentStep = step
+            }
         }
+        #expect(store.state.onboardingStepper.backwardButtonDisabled)
+    }
 
-        expectNoDifference(currentStep, .step2)
+    @Test(arguments: OnboardingStep.allCases)
+    func initialPageMatchesControls(_ step: OnboardingStep) {
+        let state = OnboardingFeature.State(currentStep: step)
+        #expect(state.currentStep == step)
+        #expect(state.onboardingStepper.backwardButtonDisabled == (step == .step1))
+        #expect(state.onboardingStepper.forwardButtonDisabled == (step == .step4))
     }
 
     @Test
-    func navigationForwardThenBackwardUpdatesSteps() async {
-        @Shared(.currentStep) var currentStep
-        let store = TestStore(
-            initialState: OnboardingStepperFeature.State()
-        ) {
-            OnboardingStepperFeature()
-        }
-
-        await store.send(.view(.onForwardButtonPress)) {
-            $0.backwardButtonDisabled = false
-        }
-
-        expectNoDifference(currentStep, .step2)
-
-        await store.send(.view(.onBackwardButtonPress)) {
-            $0.backwardButtonDisabled = true
-        }
-
-        expectNoDifference(currentStep, .step1)
-    }
-
-    @Test
-    func forwardButtonReachesLastStepAndDisables() async {
-        @Shared(.currentStep) var currentStep
-        let store = TestStore(
-            initialState: OnboardingStepperFeature.State()
-        ) {
-            OnboardingStepperFeature()
-        }
-
-        await store.send(.view(.onForwardButtonPress)) {
-            $0.backwardButtonDisabled = false
-        }
-
-        expectNoDifference(currentStep, .step2)
-
-        await store.send(.view(.onForwardButtonPress))
-
-        expectNoDifference(currentStep, .step3)
-
-        await store.send(.view(.onForwardButtonPress)) {
-            $0.forwardButtonDisabled = true
-        }
-
-        expectNoDifference(currentStep, .step4)
-    }
-
-    @Test
-    func forwardButtonDoesNotAdvancePastLastStep() async {
-        @Shared(.currentStep) var currentStep = .step4
-        let store = TestStore(
-            initialState: OnboardingStepperFeature.State(currentStep: currentStep)
-        ) {
-            OnboardingStepperFeature()
-        }
-
-        expectNoDifference(store.state.forwardButtonDisabled, true)
-
-        await store.send(.view(.onForwardButtonPress))
-
-        expectNoDifference(currentStep, .step4)
-    }
-
-    @Test
-    func backwardButtonDoesNotMoveBeforeFirstStep() async {
-        @Shared(.currentStep) var currentStep
-        let store = TestStore(
-            initialState: OnboardingStepperFeature.State()
-        ) {
-            OnboardingStepperFeature()
-        }
-
-        expectNoDifference(store.state.backwardButtonDisabled, true)
-
-        await store.send(.view(.onBackwardButtonPress))
-
-        expectNoDifference(currentStep, .step1)
-    }
-
-    @Test
-    func skipButtonPressedMovesToLastStep() async {
-        @Shared(.currentStep) var currentStep
+    func selectSkipAndFinish() async {
+        let events = LockIsolated<[AnalyticsData]>([])
         let store = TestStore(initialState: OnboardingFeature.State()) {
             OnboardingFeature()
+        } withDependencies: {
+            $0.analyticsClient.sendAnalytics = { event in events.withValue { $0.append(event) } }
         }
-
-        store.dependencies.analyticsClient.expect(
-            .event(name: "onSkipButtonPressed", properties: [:])
-        )
-
+        await store.send(\.view.onSelectedIndexChange, .step2) {
+            $0.onboardingStepper.currentStep = .step2
+        }
         await store.send(\.view.onSkipButtonPressed) {
-            $0.isGetStartedButtonHidden = false
+            $0.onboardingStepper.currentStep = .step4
         }
-
-        await store.receive(\.view.onboardingStepper.internal.currentStepChanged, .step4) {
-            $0.onboardingStepper.backwardButtonDisabled = false
-            $0.onboardingStepper.forwardButtonDisabled = true
-        }
-        expectNoDifference(currentStep, .step4)
-    }
-
-    @Test
-    func selectedStepUpdatesControlsImmediately() async {
-        @Shared(.currentStep) var currentStep
-        let store = TestStore(initialState: OnboardingFeature.State()) {
-            OnboardingFeature()
-        }
-
-        await store.send(\.view.onSelectedIndexChange, .step4) {
-            $0.isGetStartedButtonHidden = false
-        }
-
-        await store.receive(\.view.onboardingStepper.internal.currentStepChanged, .step4) {
-            $0.onboardingStepper.backwardButtonDisabled = false
-            $0.onboardingStepper.forwardButtonDisabled = true
-        }
-
-        expectNoDifference(currentStep, .step4)
-
-        await store.send(\.view.onSelectedIndexChange, .step1) {
-            $0.isGetStartedButtonHidden = true
-        }
-
-        await store.receive(\.view.onboardingStepper.internal.currentStepChanged, .step1) {
-            $0.onboardingStepper.backwardButtonDisabled = true
-            $0.onboardingStepper.forwardButtonDisabled = false
-        }
-
-        expectNoDifference(currentStep, .step1)
-    }
-
-    @Test
-    func getStartedButtonPressedDelegates() async {
-        let store = TestStore(initialState: OnboardingFeature.State()) {
-            OnboardingFeature()
-        }
-
-        store.dependencies.analyticsClient.expect(
-            .event(name: "onGetStartedButtonPressed", properties: [:])
-        )
+        await store.finish()
+        #expect(events.value == [.event(name: "onSkipButtonPressed")])
 
         await store.send(\.view.onGetStartedButtonPressed)
         await store.receive(\.delegate.onGetStartedButtonPressed)
-    }
-
-    @Test
-    func onboardingStepperChangedSynchronizesParentControls() async {
-        @Shared(.currentStep) var currentStep
-        let store = TestStore(initialState: OnboardingFeature.State()) {
-            OnboardingFeature()
-        }
-
-        await store.send(\.view.onboardingStepper.view.onForwardButtonPress) {
-            $0.isGetStartedButtonHidden = true
-            $0.onboardingStepper.backwardButtonDisabled = false
-        }
-
-        expectNoDifference(currentStep, .step2)
+        await store.finish()
+        #expect(events.value == [.event(name: "onSkipButtonPressed"), .event(name: "onGetStartedButtonPressed")])
     }
 }

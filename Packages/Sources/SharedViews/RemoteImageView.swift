@@ -1,49 +1,48 @@
-//
-//  File.swift
-//
-//
-//  Created by Hilal Hakkani on 31/07/2024.
-//
-
-import Foundation
+import SharedModels
+import StyleGuide
 import SwiftUI
 
 public struct RemoteImageView: View {
-    public let url: URL
+    private let url: URL?
+    @State private var localImage: Image?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(url: URL) {
         self.url = url
     }
 
     public init(_ string: String) {
-        self.init(url:  URL(string: string)!)
+        self.url = URL(string: string)
     }
 
     public var body: some View {
-        if let _ = NSClassFromString("XCTest") {
-            Color.red
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        else {
-            AsyncImage(url: url, transaction: Transaction(animation: .default)) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .transition(.opacity)
-                case .failure(_), .empty:
-                    Rectangle()
-                        .foregroundColor(background)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                @unknown default:
-                    EmptyView()
+        Group {
+            if let url, url.scheme == "app", url.host == "art" {
+                Image(collectionArtwork: url.lastPathComponent).resizable()
+            } else if let url, let file = LocalMedia.fileURL(for: url) {
+                Group {
+                    if let localImage { localImage.resizable() } else { placeholder }
                 }
+                .task(id: file) {
+                    localImage = nil
+                    let data = await Task.detached(priority: .userInitiated) {
+                        try? Data(contentsOf: file)
+                    }.value
+                    guard !Task.isCancelled, let data else { return }
+                    localImage = ImageDataResource(data: data).image
+                }
+            } else if let url, url.scheme == "https" || url.scheme == "http" {
+                AsyncImage(url: url, transaction: Transaction(animation: reduceMotion ? nil : .default)) { phase in
+                    if let image = phase.image { image.resizable() } else { placeholder }
+                }
+            } else {
+                placeholder
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    var background: Color {
-        Color.gray.opacity(0.2)
+    private var placeholder: some View {
+        Rectangle().fill(Color.secondary.opacity(0.15))
     }
 }

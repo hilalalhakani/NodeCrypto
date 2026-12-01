@@ -30,3 +30,26 @@
 
 /* Profile toolbar menu accessibility label. */
 "Profile actions" = "Actions du profil";
+
+"Share" = "Partager";
+"Replace cover" = "Changer la couverture";
+"Remove cover" = "Supprimer la couverture";
+"Sign out" = "Se déconnecter";
+"Saved" = "Enregistré";
+"Couldn’t load all items. Retry" = "Certains éléments n’ont pas pu être chargés. Réessayer";
+"Couldn’t save cover" = "Impossible d’enregistrer la couverture";
+"Couldn’t save image" = "Impossible d’enregistrer l’image";
+"Remove Profile Image" = "Supprimer la photo de profil";
+"Are you sure you want to remove your profile image?" = "Voulez-vous supprimer votre photo de profil ?";
+"Cancel" = "Annuler";
+"New" = "Nouveau";
+"Collectible" = "Objet de collection";
+"Liked" = "Favoris";
+"Created" = "Créés";
+"About me" = "À propos";
+"On sale" = "En vente";
+"Items" = "Objets";
+"Collection" = "Collection";
+"Followers" = "Abonnés";
+"Following" = "Abonnements";
+"Change profile photo" = "Modifier la photo de profil";

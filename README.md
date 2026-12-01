@@ -1,103 +1,39 @@
-# 🎨 NodeCrypto - NFT Marketplace App
+# NodeCrypto
 
-[![Build Status](https://app.bitrise.io/app/2c212f95-0bc5-41ea-bb12-6105ee121e35/status.svg?token=EPrfJe9VmERkf5N2OPzn-A&branch=main)](https://app.bitrise.io/app/2c212f95-0bc5-41ea-bb12-6105ee121e35)
-[![Swift Version](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
-[![Platform](https://img.shields.io/badge/Platform-iOS%2017%2B%20%7C%20macOS%2014%2B-blue.svg)](https://developer.apple.com/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Architecture](https://img.shields.io/badge/Architecture-TCA-purple.svg)](https://github.com/pointfreeco/swift-composable-architecture)
+NodeCrypto is a SwiftUI demo of an NFT marketplace. It includes onboarding, wallet selection, NFT discovery, search, profile editing, a collectible creation flow, and notifications. Wallet selection uses a demo account. Catalog artwork and video ship with the app, and new listings and uploaded images are stored on the device. English and French strings ship with the app.
 
-> 🚀 A modern, feature-rich NFT marketplace iOS application built with SwiftUI and The Composable Architecture (TCA)
+The app uses The Composable Architecture. Feature modules in `Packages/Sources` own state, actions, and reducers. Tests in `Packages/Tests` cover reducer behavior and screen appearance.
 
-### 🎯 Core Functionality
-- **🔍 Onboarding** - Get started quickly and explore all app features
-- **🔍 NFT Discovery** - Browse and search through extensive NFT collections
-- **👛 Wallet Integration** - Connect and manage multiple crypto wallets securely
-- **🎨 NFT Creation** - Create your own NFTs with ease
-- **👤 Profile** - Showcase your NFT collection and achievements
-- **🔔 Notifications** - Stay updated with real-time alerts and updates
+## Screenshots
 
-### 🌍 User Experience
-- **🌐 Internationalization** - Full support for English and French languages
-- **📱 Modern UI** - Beautiful SwiftUI interface with smooth animations
-
-### 🔧 Architecture
-- **🏗 Modular Architecture** 
-- **The Composable Architecture (TCA)**
-- **📊 Analytics Integration** - Firebase analytics for insights and monitoring
-- **🚀 CI/CD Pipeline** - Automated builds and testing with Bitrise
-
-
-## 📸 App Screenshots
+These examples come from the project's checked-in iOS snapshot references.
 
 <!-- SNAPSHOT_GALLERY_START -->
-### 👛 Wallet Connection
 
-| **Connect Wallet View Empty** | **Connect Wallet View With Alert** | **Connecting Wallet View** |
+| Onboarding | Choose a wallet | Marketplace |
 | --- | --- | --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/ConnectWalletSnapshotsTests/testConnectWalletView_empty.testConnectWalletView_empty.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/ConnectWalletSnapshotsTests/testConnectWalletView_withAlert.testConnectWalletView_withAlert.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/ConnectWalletSnapshotsTests/testConnectingWalletView.testConnectingWalletView.png" width="180"/> |
+| <img src="Packages/Tests/SnapshotsTests/__Snapshots__/OnboardingSnapshotsTests/testStep1_welcome.testStep1_welcome.png" alt="Onboarding" width="230"> | <img src="Packages/Tests/SnapshotsTests/__Snapshots__/ConnectWalletSnapshotsTests/testConnectWalletView_empty.testConnectWalletView_empty.png" alt="Choose a wallet" width="230"> | <img src="Packages/Tests/SnapshotsTests/__Snapshots__/HomeTests/test_loadedState.test_loadedState.png" alt="Marketplace" width="230"> |
 
-### 🎨 NFT Creation
-
-| **Create View Empty** | **Create View Multiple Images Selected** | **Create View Next Button Disabled** | **Create View Next Button Enabled** | **Create View Single Image Selected** |
-| --- | --- | --- | --- | --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_createView_empty.test_createView_empty.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_createView_multipleImagesSelected.test_createView_multipleImagesSelected.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_createView_nextButtonDisabled.test_createView_nextButtonDisabled.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_createView_nextButtonEnabled.test_createView_nextButtonEnabled.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_createView_singleImageSelected.test_createView_singleImageSelected.png" width="180"/> |
-
-| **Item Details View Default State** | **Item Details View Fixed Price** | **Item Details View Fr** | **Item Details View Live Auction** | **Item Details View Put On Sale Disabled** |
-| --- | --- | --- | --- | --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_itemDetailsView_defaultState.test_itemDetailsView_defaultState.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_itemDetailsView_fixedPrice.test_itemDetailsView_fixedPrice.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_itemDetailsView_fr.test_itemDetailsView_fr.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_itemDetailsView_liveAuction.test_itemDetailsView_liveAuction.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_itemDetailsView_putOnSale_disabled.test_itemDetailsView_putOnSale_disabled.png" width="180"/> |
-
-| **Item Details View Unlock Once Purchased Enabled** |
-| --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_itemDetailsView_unlockOncePurchased_enabled.test_itemDetailsView_unlockOncePurchased_enabled.png" width="180"/> |
-
-### 👤 Profile Features
-
-| **Edit Profile Screen** | **Edit Profile Screen Fr** | **Loaded State About Me Tab** | **Loaded State Fr** | **Loaded State On Sale Tab** |
-| --- | --- | --- | --- | --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/EditProfileTests/testEditProfileScreen.testEditProfileScreen.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/EditProfileTests/testEditProfileScreen_fr.testEditProfileScreen_fr.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/ProfileSnapshotsTests/testLoadedState_aboutMeTab.testLoadedState_aboutMeTab.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/ProfileSnapshotsTests/testLoadedState_fr.testLoadedState_fr.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/ProfileSnapshotsTests/testLoadedState_onSaleTab.testLoadedState_onSaleTab.png" width="180"/> |
-
-| **Loading State** | **Profile Actions Sheet** |
-| --- | --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/ProfileSnapshotsTests/testLoadingState.testLoadingState.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/ProfileSnapshotsTests/testProfileActionsSheet.testProfileActionsSheet.png" width="180"/> |
-
-### 🏠 Home Features
-
-| **Initial Loading State** | **Loaded State** | **Loaded State Fr** |
+| Discover | Item details | Profile |
 | --- | --- | --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/HomeTests/test_initialLoadingState.test_initialLoadingState.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/HomeTests/test_loadedState.test_loadedState.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/HomeTests/test_loadedState_fr.test_loadedState_fr.png" width="180"/> |
-
-### 🔔 Notifications
-
-| **Empty State** | **Loaded State** | **Loaded State Fr** | **Loading State** |
-| --- | --- | --- | --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/NotificationsSnapshotsTests/testEmptyState.testEmptyState.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/NotificationsSnapshotsTests/testLoadedState.testLoadedState.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/NotificationsSnapshotsTests/testLoadedState_fr.testLoadedState_fr.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/NotificationsSnapshotsTests/testLoadingState.testLoadingState.png" width="180"/> |
-
-### 🎯 Onboarding
-
-| **Step1 Welcome** | **Step2 Discover** | **Step3 Create** | **Step4 Complete** |
-| --- | --- | --- | --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/OnboardingSnapshotsTests/testStep1_welcome.testStep1_welcome.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/OnboardingSnapshotsTests/testStep2_discover.testStep2_discover.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/OnboardingSnapshotsTests/testStep3_create.testStep3_create.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/OnboardingSnapshotsTests/testStep4_complete.testStep4_complete.png" width="180"/> |
-
-### 🎬 Player View
-
-| **Player View Controls Hidden** | **Player View Controls Visible** | **Player View Paused** |
-| --- | --- | --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/PlayerViewSnapshotsTests/testPlayerView_controlsHidden.testPlayerView_controlsHidden.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/PlayerViewSnapshotsTests/testPlayerView_controlsVisible.testPlayerView_controlsVisible.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/PlayerViewSnapshotsTests/testPlayerView_paused.testPlayerView_paused.png" width="180"/> |
-
-### 🔍 Search Features
-
-| **Initial State With Search History** | **Initial State With Search History Fr** | **Searching State With No Results** | **Searching State With Results** |
-| --- | --- | --- | --- |
-| <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/SearchFeatureTests/testInitialStateWithSearchHistory.testInitialStateWithSearchHistory.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/SearchFeatureTests/testInitialStateWithSearchHistory_fr.testInitialStateWithSearchHistory_fr.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/SearchFeatureTests/testSearchingStateWithNoResults.testSearchingStateWithNoResults.png" width="180"/> | <img src="./Packages/Tests/SnapshotsTests/__Snapshots__/SearchFeatureTests/testSearchingStateWithResults.testSearchingStateWithResults.png" width="180"/> |
+| <img src="Packages/Tests/SnapshotsTests/__Snapshots__/SearchFeatureTests/testSearchingStateWithResults.testSearchingStateWithResults.png" alt="Discover" width="230"> | <img src="Packages/Tests/SnapshotsTests/__Snapshots__/CreateFeatureSnapshotsTests/test_itemDetailsView_fixedPrice.test_itemDetailsView_fixedPrice.png" alt="Item details" width="230"> | <img src="Packages/Tests/SnapshotsTests/__Snapshots__/ProfileSnapshotsTests/testLoadedState_onSaleTab.testLoadedState_onSaleTab.png" alt="Profile" width="230"> |
 
 <!-- SNAPSHOT_GALLERY_END -->
 
----
+## Run the app and tests
 
-<div align="center">
+Open `NodeCrypto/NodeCrypto.xcodeproj` in Xcode, choose the **NodeCrypto** scheme and an iOS simulator, and run the app. Use **Product → Test** to run the aggregate test plan. To run the package unit tests on macOS, use `swift test --package-path Packages` from the repository root.
 
+## Verify or update screenshots
 
-</div>
-                                                                                                                                                                                                                                                              
+CI uses Xcode 27.1 and an iPhone 17 simulator running iOS 27.0. The snapshot suite uses a 402 × 874 pt light appearance at 3× scale. Use the same iOS runtime for recording and comparison. To run only the screen tests on an installed iPhone 17 simulator, run the following command from the repository root.
 
+```sh
+xcodebuild test -project NodeCrypto/NodeCrypto.xcodeproj \
+  -scheme NodeCrypto -only-testing:SnapshotsTests \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0'
+```
 
+Normal runs compare the rendered screens with the PNGs in `Packages/Tests/SnapshotsTests/__Snapshots__`. For an intentional design change, set `TEST_RUNNER_SNAPSHOT_TESTING_RECORD=all` before the command and narrow `-only-testing` to the affected suite or test. Review the changed images, then run the same test again with recording disabled.
+
+Refresh the gallery with `python3 scripts/update_readme_snapshots.py`. To check its links and generated markup, use `python3 scripts/update_readme_snapshots.py --check`.

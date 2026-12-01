@@ -1,14 +1,5 @@
-//
-//  APIClient+Home.swift
-//  Main
-//
-//  Created by Hilal Hakkani on 12/12/2024.
-//
-
 import Foundation
-@_exported import Dependencies
-import Foundation
-@_exported import SharedModels
+import SharedModels
 
 extension APIClient {
     public struct Home: Sendable {

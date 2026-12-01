@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
    LastUpgradeVersion = "1530"
-   version = "2.2">
+   version = "1.7">
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
@@ -13,8 +13,13 @@
             buildForProfiling = "NO"
             buildForArchiving = "NO"
             buildForAnalyzing = "NO">
-            <AutocreatedTestPlanReference>
-            </AutocreatedTestPlanReference>
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "E75E1A532B0A8E750053C9E9"
+               BuildableName = "NodeCrypto.app"
+               BlueprintName = "NodeCrypto"
+               ReferencedContainer = "container:NodeCrypto.xcodeproj">
+            </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
@@ -27,13 +32,13 @@
       <Testables>
          <TestableReference
             skipped = "NO"
-            parallelizable = "YES">
+            parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "FEECBE482C0B0A7F001DF641"
-               BuildableName = "NodeCryptoSnapshotTests.xctest"
-               BlueprintName = "NodeCryptoSnapshotTests"
-               ReferencedContainer = "container:NodeCrypto.xcodeproj">
+               BlueprintIdentifier = "SnapshotsTests"
+               BuildableName = "SnapshotsTests"
+               BlueprintName = "SnapshotsTests"
+               ReferencedContainer = "container:../Packages">
             </BuildableReference>
          </TestableReference>
       </Testables>

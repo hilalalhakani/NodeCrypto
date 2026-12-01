@@ -8,14 +8,29 @@
 import AVFoundation
 import SwiftUI
 
+final class PlayerReadinessObserver {
+    private var observation: NSKeyValueObservation?
+
+    func observe(_ layer: AVPlayerLayer, onChange: @escaping @MainActor @Sendable (Bool) -> Void) {
+        observation = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { _, change in
+            let ready = change.newValue ?? false
+            Task { @MainActor in onChange(ready) }
+        }
+    }
+}
+
 #if canImport(UIKit)
 import UIKit
 
 struct VideoPlayerView: UIViewRepresentable {
-    typealias UIViewType = PlayerUIView
+    let onReady: @MainActor @Sendable (Bool) -> Void
+
+    func makeCoordinator() -> PlayerReadinessObserver { PlayerReadinessObserver() }
 
     func makeUIView(context: Context) -> PlayerUIView {
-        PlayerUIView(frame: .zero)
+        let view = PlayerUIView(frame: .zero)
+        context.coordinator.observe(view.playerLayer, onChange: onReady)
+        return view
     }
 
     func updateUIView(_ uiView: PlayerUIView, context: Context) {}
@@ -25,10 +40,14 @@ struct VideoPlayerView: UIViewRepresentable {
 import AppKit
 
 struct VideoPlayerView: NSViewRepresentable {
-    typealias NSViewType = PlayerNSView
+    let onReady: @MainActor @Sendable (Bool) -> Void
+
+    func makeCoordinator() -> PlayerReadinessObserver { PlayerReadinessObserver() }
 
     func makeNSView(context: Context) -> PlayerNSView {
-        PlayerNSView(frame: .zero)
+        let view = PlayerNSView(frame: .zero)
+        context.coordinator.observe(view.playerLayer, onChange: onReady)
+        return view
     }
 
     func updateNSView(_ nsView: PlayerNSView, context: Context) {}

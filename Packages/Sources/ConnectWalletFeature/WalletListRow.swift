@@ -15,16 +15,6 @@ struct WalletListRow: View {
   let walletType: WalletType
   let didSelectButton: () -> Void
 
-  init(
-    title: LocalizedStringKey,
-    walletType: WalletType,
-    didSelectButton: @autoclosure @escaping () -> Void
-  ) {
-    self.title = title
-    self.walletType = walletType
-    self.didSelectButton = didSelectButton
-  }
-
   var body: some View {
 
     Button(

@@ -38,7 +38,10 @@ public struct CollectibleView: View {
                 Button {
                     store.send(.view(.uploadItemTapped))
                 } label: {
-                    Text("Upload item", bundle: .module)
+                    HStack {
+                        if store.isSaving { ProgressView().tint(.white) }
+                        Text("Save collectible", bundle: .module)
+                    }
                         .font(Font(FontName.dmSansBold, size: 16))
                         .foregroundColor(.white)
                         .padding(.horizontal, 24)
@@ -51,6 +54,33 @@ public struct CollectibleView: View {
                 .opacity(store.selectedCollectionId == nil ? 0.6 : 1.0)
                 .padding(.bottom, 24)
             }
+        }
+        .disabled(store.isSaving)
+        .interactiveDismissDisabled(store.isSaving)
+        .alert($store.scope(state: \.alert, action: \.internal.alert))
+        .sheet(isPresented: Binding(
+            get: { store.newCollectionName != nil },
+            set: { if !$0 { store.send(.view(.cancelCollection)) } }
+        )) {
+            VStack(spacing: 16) {
+                Text("New collection", bundle: .module).font(.headline)
+                TextField(
+                    String(localized: "Collection name", bundle: .module),
+                    text: Binding(
+                        get: { store.newCollectionName ?? "" },
+                        set: { store.send(.view(.collectionNameChanged($0))) }
+                    )
+                )
+                .textFieldStyle(.roundedBorder)
+                HStack {
+                    Button { store.send(.view(.cancelCollection)) } label: { Text("Cancel", bundle: .module) }
+                    Button { store.send(.view(.confirmCollection)) } label: { Text("Create", bundle: .module) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(store.newCollectionName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
+                }
+            }
+            .padding()
+            .presentationDetents([.height(210)])
         }
         #if canImport(UIKit)
         .navigationBarHidden(true)
@@ -65,16 +95,12 @@ struct CollectibleGridContent: View {
     let columns: [GridItem]
     
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                CollectibleHeader()
-                
-                gridContent
-                
-                Spacer().frame(height: 100) // Padding for sticky bottom button if implemented that way, or just spacing
-            }
-            .padding(24)
+        VStack(alignment: .leading, spacing: 32) {
+            CollectibleHeader()
+            gridContent
+            Spacer().frame(height: 100)
         }
+        .padding(24)
     }
 
     private var gridContent: some View {
@@ -130,19 +156,9 @@ struct CollectibleTopBar: View {
             }
             .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("New collectible", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 24))
-                    .foregroundColor(.neutral2)
-                HStack(spacing: 8) {
-                    Image("Check", bundle: .module)
-                        .resizable()
-                        .frame(width: 24, height: 24)
-                    Text("Auto saved", bundle: .module)
-                        .font(Font(FontName.poppinsRegular, size: 12))
-                        .foregroundColor(.neutral3)
-                }
-            }
+            Text("New collectible", bundle: .module)
+                .font(Font(FontName.poppinsBold, size: 24))
+                .foregroundColor(.neutral2)
             Spacer()
         }
         .padding(.horizontal, 24)
@@ -209,9 +225,15 @@ struct CollectionCell: View {
     let isSelected: Bool
     
     var body: some View {
-        Image(item.imageName, bundle: .module)
-            .resizable()
-            .aspectRatio(contentMode: .fill)
+        Group {
+            if let artwork = item.imageName {
+                Image(collectionArtwork: artwork)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                Color.primary1
+            }
+        }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .clipped()
             .overlay(

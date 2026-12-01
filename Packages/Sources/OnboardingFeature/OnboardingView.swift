@@ -7,16 +7,14 @@ import StyleGuide
 @Reducer
 public struct OnboardingFeature: Sendable {
     public init() {}
-    @Shared(.currentStep) public var currentStep
 
     // MARK: - State
     @ObservableState
     public struct State: Equatable, Sendable {
-        public var onboardingStepper: OnboardingStepperFeature.State = .init()
-        public var isGetStartedButtonHidden = true
+        public var onboardingStepper: OnboardingStepperFeature.State
+        public var currentStep: OnboardingStep { onboardingStepper.currentStep }
 
         public init(currentStep: OnboardingStep = .step1) {
-            isGetStartedButtonHidden = !currentStep.isLast
             onboardingStepper = .init(currentStep: currentStep)
         }
     }
@@ -39,7 +37,6 @@ public struct OnboardingFeature: Sendable {
 
     @CasePathable
     public enum ViewAction {
-        case onAppear
         case onSelectedIndexChange(OnboardingStep)
         case onSkipButtonPressed
         case onGetStartedButtonPressed
@@ -69,23 +66,16 @@ public struct OnboardingFeature: Sendable {
 
         NestedAction(\.view) { state, viewAction in
             switch viewAction {
-            case .onAppear:
-                state.isGetStartedButtonHidden = !currentStep.isLast
-                return .send(.view(.onboardingStepper(.internal(.currentStepChanged(currentStep)))))
-
             case .onboardingStepper:
                 return .none
 
             case .onSkipButtonPressed:
-                guard let lastStep = OnboardingStep.allCases.last else { return .none }
-                $currentStep.withLock({ $0 = lastStep })
-                state.isGetStartedButtonHidden = !currentStep.isLast
-                return .send(.view(.onboardingStepper(.internal(.currentStepChanged(currentStep)))))
+                state.onboardingStepper.currentStep = .step4
+                return .none
 
             case let .onSelectedIndexChange(step):
-                $currentStep.withLock({ $0 = step })
-                state.isGetStartedButtonHidden = !currentStep.isLast
-                return .send(.view(.onboardingStepper(.internal(.currentStepChanged(currentStep)))))
+                state.onboardingStepper.currentStep = step
+                return .none
 
             case .onGetStartedButtonPressed:
                 return .send(.delegate(.onGetStartedButtonPressed))
@@ -95,18 +85,13 @@ public struct OnboardingFeature: Sendable {
         Scope(state: \.onboardingStepper, action: \.view.onboardingStepper) {
             OnboardingStepperFeature()
         }
-
-        Reduce { state, _ in
-            state.isGetStartedButtonHidden = !currentStep.isLast
-            return .none
-        }
     }
 }
 
 public struct OnboardingView: View {
     // MARK: - Properties
     let store: StoreOf<OnboardingFeature>
-    @Shared(.currentStep) var currentStep
+    private var currentStep: OnboardingStep { store.currentStep }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .headline) private var buttonFontSize = 16
 
@@ -121,9 +106,10 @@ public struct OnboardingView: View {
 
     // MARK: - Body
     public var body: some View {
+        let page = currentStep.value()
         ZStack(alignment: .center) {
             BackgroundLinearGradient(
-                colors: currentStep.value().gradientColors
+                colors: page.gradientColors
             )
             .ignoresSafeArea()
 
@@ -145,14 +131,12 @@ public struct OnboardingView: View {
                 }
                 .frame(maxWidth: .infinity)
 
-                BackgroundImage(
-                    imageName: currentStep.value().imageName
-                )
-
-                OnboardingLabels(
-                    title: currentStep.value().title,
-                    subtitle: currentStep.value().subtitle
-                )
+                VStack {
+                    BackgroundImage(imageName: page.imageName)
+                    OnboardingLabels(title: page.title, subtitle: page.subtitle)
+                }
+                .id(currentStep)
+                .transition(contentTransition)
 
                 Spacer()
                     .frame(height: 75)
@@ -188,11 +172,6 @@ public struct OnboardingView: View {
             .padding([.horizontal, .top])
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(reduceMotion ? nil : .easeIn, value: currentStep)
-            .transition(contentTransition)
-        }
-        .transition(.opacity.animation(reduceMotion ? nil : .easeInOut))
-        .task {
-            store.send(.view(.onAppear))
         }
     }
 
@@ -223,18 +202,18 @@ struct BackgroundImage: View {
 }
 
 struct OnboardingLabels: View {
-    let title: String
-    let subtitle: String
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
     @ScaledMetric(relativeTo: .largeTitle) private var titleFontSize = 40
     @ScaledMetric(relativeTo: .body) private var subtitleFontSize = 14
 
     var body: some View {
         VStack(spacing: 12) {
-            Text(LocalizedStringKey(title), bundle: .module)
+            Text(title, bundle: .module)
                 .font(Font(FontName.dmSansBold, size: titleFontSize))
                 .foregroundStyle(Color.neutral2)
 
-            Text(LocalizedStringKey(subtitle), bundle: .module)
+            Text(subtitle, bundle: .module)
                 .font(Font(FontName.poppinsRegular, size: subtitleFontSize))
                 .foregroundStyle(Color.neutral2)
         }

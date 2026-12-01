@@ -1,104 +1,210 @@
+import APIClient
 import ComposableArchitecture
-import Testing
-import CreateFeature
+@testable import CreateFeature
+import Foundation
+import SharedModels
 import SharedViews
 import SwiftUI
-import Foundation
+import Testing
 
 @MainActor
 struct CreateFeatureTests {
-    @Test
-    func test_nextButtonTapped_presentsItemDetails() async {
-        let store = TestStore(initialState: CreateFeature.State(pickerMode: .single)) {
-            CreateFeature()
-        }
-
-        await store.send(.view(.nextButtonTapped)) {
-            $0.itemDetails = ItemDetailsFeature.State()
-        }
-    }
+    private static let image = Image(systemName: "photo")
+    private static let data = Data([1, 2])
+    private static let draft = ListingDraft(
+        name: "Photo", description: "My landscape", price: "2.5", currency: "ETH",
+        royalties: "10", isFixedPrice: true, isUnlockOncePurchased: false,
+        isPutOnSale: true, collectionID: ""
+    )
 
     @Test
-    func test_picker_delegate_loadSingleImage() async {
+    func nextRequiresPhotoAndCannotReplacePresentedDetails() async {
         let store = TestStore(initialState: CreateFeature.State(pickerMode: .single)) {
             CreateFeature()
-        } withDependencies: {
-            $0.uuid = .incrementing
-        }
-        
-        let image = Image(systemName: "photo")
-        let data = Data("mock-nft-image-data-1".utf8)
+        } withDependencies: { $0.uuid = .incrementing }
 
-        await store.send(.internal(.picker(.delegate(.loadSingleImage(image, data))))) {
-            let item = CreateFeature.GalleryItem(id: UUID(0), image: image, data: data)
-            $0.selectedItem = item
-            $0.selectedItems = [item.id]
-            $0.selectedImages = [item]
-            $0.isNextButtonEnabled = true
+        await store.send(\.view.nextButtonTapped)
+        await store.send(.internal(.picker(.delegate(.loadSingleImage(Self.image, Self.data))))) {
+            $0.selectedImages = [.init(id: UUID(0), image: Self.image, data: Self.data)]
         }
-        
         await store.receive(\.delegate.imageSelected)
+        await store.send(\.view.nextButtonTapped) {
+            $0.itemDetails = .init(imageData: [Self.data])
+        }
+        await store.send(\.view.nextButtonTapped)
+        await store.send(.internal(.itemDetails(.dismiss))) { $0.itemDetails = nil }
+        await store.send(.internal(.picker(.delegate(.loadSingleImage(nil, nil))))) {
+            $0.selectedImages = []
+        }
+        #expect(!store.state.isNextButtonEnabled)
     }
 
     @Test
-    func test_picker_delegate_loadMultipleImages() async {
+    func replacingAPhotoCannotOpenDetailsForThePreviousSelection() async {
+        var state = CreateFeature.State(pickerMode: .single)
+        state.selectedImages = [.init(id: UUID(0), image: Self.image, data: Self.data)]
+        state.picker.isLoading = true
+        let store = TestStore(initialState: state) { CreateFeature() }
+
+        #expect(!store.state.isNextButtonEnabled)
+        await store.send(\.view.nextButtonTapped)
+        await store.send(.internal(.picker(.selectedSinglePhoto(nil)))) {
+            $0.picker.isLoading = false
+        }
+        await store.receive(\.internal.picker.delegate) {
+            $0.selectedImages = []
+        }
+        await store.send(\.view.nextButtonTapped)
+    }
+
+    @Test
+    func multiplePhotosKeepSelectionOrderAndSkipEmptyData() async {
         let store = TestStore(initialState: CreateFeature.State(pickerMode: .multiple)) {
             CreateFeature()
-        } withDependencies: {
-            $0.uuid = .incrementing
-        }
-        
-        let image1 = Image(systemName: "photo.fill")
-        let data1 = Data("mock-nft-multiple-data-1".utf8)
-        let image2 = Image(systemName: "photo")
-        let data2 = Data("mock-nft-multiple-data-2".utf8)
+        } withDependencies: { $0.uuid = .incrementing }
 
-        await store.send(.internal(.picker(.delegate(.loadMultipleImages([(image1, data1), (image2, data2)]))))) {
-            let item1 = CreateFeature.GalleryItem(id: UUID(0), image: image1, data: data1)
-            let item2 = CreateFeature.GalleryItem(id: UUID(1), image: image2, data: data2)
-            $0.selectedImages = [item1, item2]
-            $0.selectedItems = [item1.id, item2.id]
-            $0.isNextButtonEnabled = true
+        let next = Data([3])
+        await store.send(.internal(.picker(.delegate(.loadMultipleImages([
+            (Self.image, Self.data), (Self.image, Data()), (Self.image, next)
+        ]))))) {
+            $0.selectedImages = [
+                .init(id: UUID(0), image: Self.image, data: Self.data),
+                .init(id: UUID(1), image: Self.image, data: next)
+            ]
         }
-        
+        await store.receive(\.delegate.multipleImagesSelected)
+        await store.send(.internal(.picker(.delegate(.loadMultipleImages([]))))) {
+            $0.selectedImages = []
+        }
         await store.receive(\.delegate.multipleImagesSelected)
     }
 
     @Test
-    func test_itemDetails_flow() async {
-        let store = TestStore(initialState: ItemDetailsFeature.State()) {
-            ItemDetailsFeature()
-        }
-
-        await store.send(.view(.labelChanged("Moonbound NFT"))) {
-            $0.label = "Moonbound NFT"
-        }
-
-        await store.send(.view(.descriptionChanged("A rare digital collectible from the lunar surface."))) {
-            $0.description = "A rare digital collectible from the lunar surface."
-        }
-
-        await store.send(.view(.priceChanged("2.5"))) {
-            $0.price = "2.5"
-        }
-        
-        await store.send(.view(.liveAuctionTapped)) {
-            $0.isFixedPrice = false
-        }
-        
-        await store.send(.view(.nextButtonTapped)) {
-            $0.collectible = CollectibleFeature.State()
+    func itemDetailsBuildsDraftForSelectedMedia() async {
+        let store = TestStore(initialState: ItemDetailsFeature.State(imageData: [Self.data])) { ItemDetailsFeature() }
+        await store.send(\.view.nextButtonTapped)
+        await store.send(\.view.labelChanged, " Photo ") { $0.label = " Photo " }
+        await store.send(\.view.descriptionChanged, "My landscape") { $0.description = "My landscape" }
+        await store.send(\.view.priceChanged, "2,5") { $0.price = "2,5" }
+        await store.send(\.view.nextButtonTapped) {
+            $0.collectible = .init(draft: Self.draft, imageData: [Self.data])
         }
     }
 
     @Test
-    func test_collectible_selection() async {
+    func changingListingOptionsCarriesValuesIntoDraft() async {
+        let store = TestStore(initialState: ItemDetailsFeature.State(imageData: [Self.data])) { ItemDetailsFeature() }
+        await store.send(\.view.labelChanged, "Print") { $0.label = "Print" }
+        await store.send(\.view.priceChanged, "5") { $0.price = "5" }
+        await store.send(\.view.liveAuctionTapped) { $0.isFixedPrice = false }
+        await store.send(\.view.fixedPriceTapped) { $0.isFixedPrice = true }
+        await store.send(\.view.liveAuctionTapped) { $0.isFixedPrice = false }
+        await store.send(\.view.currencyChanged, "BTC") { $0.currency = "BTC" }
+        await store.send(\.view.royaltiesChanged, "5") { $0.royalties = "5" }
+        await store.send(\.view.unlockOncePurchasedChanged, true) { $0.isUnlockOncePurchased = true }
+
+        await store.send(\.view.nextButtonTapped) {
+            $0.collectible = .init(draft: ListingDraft(
+                name: "Print", description: "", price: "5", currency: "BTC", royalties: "5",
+                isFixedPrice: false, isUnlockOncePurchased: true, isPutOnSale: true, collectionID: ""
+            ), imageData: [Self.data])
+        }
+        await store.send(.internal(.collectible(.dismiss))) { $0.collectible = nil }
+    }
+
+    @Test(arguments: ["", "0", "-1", ".", "2ETH", "1.2.3", " "])
+    func invalidSalePriceCannotContinue(_ price: String) async {
+        var state = ItemDetailsFeature.State(imageData: [Self.data])
+        state.label = "Photo"
+        state.price = price
+        let store = TestStore(initialState: state) { ItemDetailsFeature() }
+        await store.send(\.view.nextButtonTapped)
+    }
+
+    @Test
+    func keepingItemOffSaleRequiresOnlyName() async {
+        let store = TestStore(initialState: ItemDetailsFeature.State(imageData: [Self.data])) { ItemDetailsFeature() }
+        await store.send(\.view.putOnSaleChanged, false) { $0.isPutOnSale = false }
+        await store.send(\.view.labelChanged, "  ") { $0.label = "  " }
+        await store.send(\.view.nextButtonTapped)
+        await store.send(\.view.labelChanged, "Photo") { $0.label = "Photo" }
+        var expected = Self.draft
+        expected.price = ""
+        expected.description = ""
+        expected.isPutOnSale = false
+        await store.send(\.view.nextButtonTapped) {
+            $0.collectible = .init(draft: expected, imageData: [Self.data])
+        }
+    }
+
+    @Test
+    func customCollectionTrimsAndReusesName() async {
         let store = TestStore(initialState: CollectibleFeature.State()) {
             CollectibleFeature()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.defaultFileStorage = .inMemory
         }
+        await store.send(\.view.collectionTapped, "missing")
+        await store.send(\.view.createCollectionTapped) { $0.newCollectionName = "" }
+        await store.send(\.view.confirmCollection)
+        await store.send(\.view.collectionNameChanged, " Maps ") { $0.newCollectionName = " Maps " }
+        await store.send(\.view.confirmCollection) {
+            $0.$customCollections.withLock { $0.append(.init(id: UUID(0).uuidString, title: "Maps")) }
+            $0.selectedCollectionId = UUID(0).uuidString
+            $0.newCollectionName = nil
+        }
+        await store.send(\.view.createCollectionTapped) { $0.newCollectionName = "" }
+        await store.send(\.view.collectionNameChanged, "maps") { $0.newCollectionName = "maps" }
+        await store.send(\.view.confirmCollection) { $0.newCollectionName = nil }
+        await store.send(\.view.createCollectionTapped) { $0.newCollectionName = "" }
+        await store.send(\.view.cancelCollection) { $0.newCollectionName = nil }
+    }
 
-        await store.send(.view(.collectionTapped("1"))) {
-            $0.selectedCollectionId = "1"
+    @Test
+    func failedSavePreservesDraftAndRetrySendsItOnce() async {
+        struct WriteError: Error {}
+        let imageData = [Self.data]
+        let store = TestStore(initialState: CollectibleFeature.State(draft: Self.draft, imageData: imageData)) {
+            CollectibleFeature()
+        } withDependencies: {
+            $0.apiClient.create.createListing = { _, _ in throw WriteError() }
         }
+        await store.send(\.view.uploadItemTapped)
+        await store.send(\.view.collectionTapped, "1") { $0.selectedCollectionId = "1" }
+        await store.send(\.view.uploadItemTapped) { $0.isSaving = true }
+        await store.receive(\.internal.saveFailed) {
+            $0.isSaving = false
+            $0.alert = .saveFailed
+        }
+        await store.send(.internal(.alert(.dismiss))) { $0.alert = nil }
+
+        let clock = TestClock()
+        var draft = Self.draft
+        draft.collectionID = "1"
+        store.dependencies.apiClient.create.createListing = { [draft] listing, images in
+            #expect(listing == draft)
+            #expect(images == imageData)
+            try await clock.sleep(for: .seconds(1))
+        }
+        await store.send(\.view.uploadItemTapped) { $0.isSaving = true }
+        await store.send(\.view.uploadItemTapped)
+        await store.send(\.view.collectionTapped, "3")
+        await clock.advance(by: .seconds(1))
+        await store.receive(\.internal.saved) { $0.isSaving = false }
+        await store.receive(\.delegate.listingCreated)
+    }
+
+    @Test
+    func successfulSaveReachesParent() async {
+        var state = CreateFeature.State(pickerMode: .single)
+        state.itemDetails = .init()
+        state.itemDetails?.collectible = .init()
+        let store = TestStore(initialState: state) { CreateFeature() }
+        let saved = CollectibleFeature.Action.delegate(.listingCreated)
+        let child = ItemDetailsFeature.Action.internal(.collectible(.presented(saved)))
+        await store.send(.internal(.itemDetails(.presented(child))))
+        await store.receive(\.internal.itemDetails.presented.delegate.listingCreated)
+        await store.receive(\.delegate.listingCreated)
     }
 }

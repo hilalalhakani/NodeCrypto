@@ -1,32 +1,21 @@
-//
-//  File.swift
-//
-//
-//  Created by Hilal Hakkani on 03/06/2024.
-//
-
 import APIClient
-import AuthenticationClient
-import Combine
-import Dependencies
+import ComposableArchitecture
 import Foundation
-import Keychain
-import PhotosUI
 import SharedModels
 import SharedViews
-import SwiftUI
-import ComposableArchitecture
-import TCAHelpers
 import StyleGuide
+import SwiftUI
+import TCAHelpers
 
 @Reducer
 public struct EditProfileFeature: Sendable {
     @Dependency(\.apiClient.imageUploader) var imageUploader
+
     public init() {}
 
     @ObservableState
     public struct State: Equatable, Sendable {
-        @ObservationStateIgnored public var user: User
+        public var user: User
         public var isProfileSubmitted = false
         public var userImageData: Data?
         public var userImage: Image?
@@ -38,9 +27,11 @@ public struct EditProfileFeature: Sendable {
             self.user = user
         }
 
-        @CasePathable
-        public enum Destination: Equatable, Sendable {
-            case alert(AlertState<EditProfileFeature.Action.Alert>)
+        mutating func finishSaving() {
+            user.fullName = user.fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+            user.email = user.email.trimmingCharacters(in: .whitespacesAndNewlines)
+            user.profileDescription = user.profileDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            isProfileSubmitted = true
         }
     }
 
@@ -51,15 +42,12 @@ public struct EditProfileFeature: Sendable {
 
         @CasePathable
         public enum View: Sendable, Equatable {
-            case backButtonTapped
             case submitButtonTapped
             case removeImageButtonTapped
         }
 
         @CasePathable
-        public enum Internal: BindableAction, Sendable {
-            case binding(BindingAction<State>)
-            case showProfileUpdatedCheckmark(Bool)
+        public enum Internal: Sendable {
             case imageUploadResponse(Result<String, Error>)
             case didUpdateName(String)
             case didUpdateBio(String)
@@ -68,12 +56,11 @@ public struct EditProfileFeature: Sendable {
             case didUpdateInstagram(String)
             case imagePicker(ImagesPicker.Action)
             case alert(PresentationAction<Alert>)
-            case disableList(Bool)
         }
 
         @CasePathable
         public enum Delegate: Sendable, Equatable {
-            case didTapBack
+            case saved(User)
         }
 
         @CasePathable
@@ -84,151 +71,93 @@ public struct EditProfileFeature: Sendable {
     }
 
     public var body: some ReducerOf<Self> {
+        Scope(state: \.imagePicker, action: \.internal.imagePicker) { ImagesPicker() }
 
-        CombineReducers {
-
-            BindingReducer(action: \.internal)
-
-            Scope(state: \.imagePicker, action: \.internal.imagePicker) {
-                ImagesPicker()
-            }
-
-            NestedAction(\.view) { state, action in
-                switch action {
-                    case .backButtonTapped:
-                        return .send(.delegate(.didTapBack))
-
-                    case .submitButtonTapped:
-                        guard !state.isDisabled else { return .none }
-
-                        return .run { [state, imageUploader] send in
-
-                            // Disable list
-                            await send(.internal(.showProfileUpdatedCheckmark(false)))
-                            await send(.internal(.disableList(true)))
-
-                            // First, update user's info
-                              updateProfile(profileUser: state.user)
-
-                            // Then, upload image
-                            if let imageData = state.userImageData {
-                                await send(
-                                    .internal(
-                                        .imageUploadResponse(
-                                            Result {
-                                                try await imageUploader.uploadImage(imageData)
-                                            }
-                                        )
-                                    )
-                                )
-                            }
-                            // Re-enable list
-                            await send(.internal(.showProfileUpdatedCheckmark(true)))
-                            await send(.internal(.disableList(false)))
-                        }
-
-                    case .removeImageButtonTapped:
-                        state.alert = AlertState {
-                            TextState("Remove Profile Image")
-                        } actions: {
-                            ButtonState(role: .destructive, action: .confirmRemoveImage) {
-                                TextState("Remove")
-                            }
-                            ButtonState(role: .cancel, action: .dismissAlert) {
-                                TextState("Cancel")
-                            }
-                        } message: {
-                            TextState("Are you sure you want to remove your profile image?")
-                        }
-                        return .none
+        Reduce { state, action in
+            switch action {
+            case .view(.submitButtonTapped):
+                guard !state.isDisabled, !state.imagePicker.isLoading else { return .none }
+                guard let data = state.userImageData else {
+                    state.finishSaving()
+                    return .send(.delegate(.saved(state.user)))
                 }
-            }
-
-            // MARK: Internal Action Handler
-            NestedAction(\.internal) { state, action in
-                switch action {
-                    case .binding:
-                        return .none
-
-                    case let .showProfileUpdatedCheckmark(value):
-                        state.isProfileSubmitted = value
-                        return .none
-
-                    case let .disableList(value):
-                        state.isDisabled = value
-                        return .none
-
-                    case let .imageUploadResponse(.success(url)):
-                        state.user.profileImage = url
-                        updateProfile(profileUser: state.user)
-                        return .none
-
-                    case let .imageUploadResponse(.failure(error)):
-                        state.alert = AlertState {
-                            TextState("Image Upload Failed")
-                        } actions: {
-                            ButtonState(action: .dismissAlert) {
-                                TextState("OK")
-                            }
-                        } message: {
-                            TextState(error.localizedDescription)
-                        }
-                        return .none
-
-                    case let .didUpdateName(value):
-                        state.user.fullName = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                        return .none
-
-                    case let .didUpdateBio(value):
-                        state.user.profileDescription = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                        return .none
-
-                    case let .didUpdateEmail(value):
-                        state.user.email = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                        return .none
-
-                    case .didUpdateTwitter, .didUpdateInstagram:
-                        return .none
-
-                    case let .imagePicker(.delegate(.loadSingleImage(image, data))):
-                        state.userImage = image
-                        state.userImageData = data
-                        return .none
-
-                    case .alert(let action):
-                        switch action {
-                            case .presented(.confirmRemoveImage):
-                                state.userImage = nil
-                                state.userImageData = nil
-                                state.user.profileImage = User.mock1.profileImage
-                                updateProfile(profileUser: state.user)
-                                return .none
-
-                            case .presented(.dismissAlert):
-                                return .none
-
-                            case .dismiss:
-                                return .none
-                        }
-
-                    default:
-                        return .none
+                state.isDisabled = true
+                state.isProfileSubmitted = false
+                return .run { [imageUploader] send in
+                    let result = await Result { try await imageUploader.uploadImage(data) }
+                    try Task.checkCancellation()
+                    await send(.internal(.imageUploadResponse(result)))
                 }
+
+            case let .internal(.imageUploadResponse(.success(url))):
+                state.isDisabled = false
+                state.user.profileImage = url
+                state.userImage = nil
+                state.userImageData = nil
+                state.finishSaving()
+                return .send(.delegate(.saved(state.user)))
+
+            case let .internal(.imageUploadResponse(.failure(error))):
+                state.isDisabled = false
+                state.alert = AlertState {
+                    TextState("Couldn’t save image", bundle: .module)
+                } actions: {
+                    ButtonState(action: .dismissAlert) { TextState("OK") }
+                } message: {
+                    TextState(verbatim: error.localizedDescription)
+                }
+                return .none
+
+            case .view(.removeImageButtonTapped):
+                guard !state.imagePicker.isLoading else { return .none }
+                state.alert = AlertState {
+                    TextState("Remove Profile Image", bundle: .module)
+                } actions: {
+                    ButtonState(role: .destructive, action: .confirmRemoveImage) {
+                        TextState("Remove", bundle: .module)
+                    }
+                    ButtonState(role: .cancel, action: .dismissAlert) {
+                        TextState("Cancel", bundle: .module)
+                    }
+                } message: {
+                    TextState("Are you sure you want to remove your profile image?", bundle: .module)
+                }
+                return .none
+
+            case .internal(.alert(.presented(.confirmRemoveImage))):
+                state.userImage = nil
+                state.userImageData = nil
+                state.imagePicker = .init()
+                state.user.profileImage = ""
+                state.isProfileSubmitted = false
+                return .none
+
+            case let .internal(.didUpdateName(value)):
+                state.user.fullName = value
+            case let .internal(.didUpdateBio(value)):
+                state.user.profileDescription = value
+            case let .internal(.didUpdateEmail(value)):
+                state.user.email = value
+            case let .internal(.didUpdateTwitter(value)):
+                state.user.twitterHandle = value.isEmpty ? nil : value
+            case let .internal(.didUpdateInstagram(value)):
+                state.user.instagramHandle = value.isEmpty ? nil : value
+            case let .internal(.imagePicker(.delegate(.loadSingleImage(image, data)))):
+                state.userImage = data == nil ? nil : image
+                state.userImageData = image == nil ? nil : data
+            case .internal(.imagePicker), .internal(.alert), .delegate:
+                return .none
             }
+            state.isProfileSubmitted = false
+            return .none
         }
         .ifLet(\.$alert, action: \.internal.alert)
-    }
-
-     func updateProfile(profileUser: User) {
-        // TODO: Persist profile changes to backend API
-        // Currently only updates local shared state.
-         @Shared(.user) var user
-        $user.withLock { $0 = profileUser }
     }
 }
 
 public struct EditProfileView: View {
     @Bindable var store: StoreOf<EditProfileFeature>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focusedField: FocusedField?
 
     enum FocusedField {
@@ -254,14 +183,12 @@ public struct EditProfileView: View {
                 .padding(20)
             }
         }
-        .animation(.easeInOut, value: focusedField)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-#if os(iOS)
-        .toolbar {
-            toolbarContent
-        }
-        .navigationBarBackButtonHidden(true)
-#endif
+        .navigationTitle(Text("Edit Profile", bundle: .module))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar { toolbarContent }
         .alert(
             $store.scope(
                 state: \.alert,
@@ -279,50 +206,56 @@ public struct EditProfileView: View {
     @ViewBuilder
     private var fields: some View {
         ProfileTextField(
-            title: String(localized: "DISPLAY NAME", bundle: .module),
+            title: "DISPLAY NAME",
             text: $store.user.fullName.sending(\.internal.didUpdateName)
         )
         .focused($focusedField, equals: .name)
         .id(FocusedField.name)
 #if os(iOS)
-        .keyboardType(.asciiCapable)
+        .textInputAutocapitalization(.words)
 #endif
 
         ProfileTextField(
-            title: String(localized: "BIO", bundle: .module),
+            title: "BIO",
             text: $store.user.profileDescription.sending(\.internal.didUpdateBio),
             textFieldHeight: 72
         )
         .focused($focusedField, equals: .bio)
         .id(FocusedField.bio)
 #if os(iOS)
-        .keyboardType(.asciiCapable)
+        .textInputAutocapitalization(.sentences)
 #endif
 
         ProfileTextField(
-            title: String(localized: "EMAIL", bundle: .module),
+            title: "EMAIL",
             text: $store.user.email.sending(\.internal.didUpdateEmail)
         )
         .focused($focusedField, equals: .email)
         .id(FocusedField.email)
 #if os(iOS)
         .keyboardType(.emailAddress)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
 #endif
 
         ProfileTextField(
-            title: String(localized: "INSTAGRAM", bundle: .module),
-            text: .constant("@kohaku"),
-            overlayImageName: "instagram",
-            accessoryViewTapped: {}
+            title: "INSTAGRAM",
+            text: Binding(
+                get: { store.user.instagramHandle ?? "" },
+                set: { store.send(.internal(.didUpdateInstagram($0))) }
+            ),
+            overlayImageName: "instagram"
         )
         .focused($focusedField, equals: .instagram)
         .id(FocusedField.instagram)
 
         ProfileTextField(
-            title: String(localized: "Twitter", bundle: .module),
-            text: .constant("@kohaku"),
-            overlayImageName: "twitter",
-            accessoryViewTapped: {}
+            title: "Twitter",
+            text: Binding(
+                get: { store.user.twitterHandle ?? "" },
+                set: { store.send(.internal(.didUpdateTwitter($0))) }
+            ),
+            overlayImageName: "twitter"
         )
         .focused($focusedField, equals: .twitter)
         .id(FocusedField.twitter)
@@ -348,6 +281,7 @@ public struct EditProfileView: View {
                 }
             )
             .clipShape(.capsule(style: .circular))
+            .disabled(store.imagePicker.isLoading || (store.user.profileImage.isEmpty && store.userImageData == nil))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -358,12 +292,12 @@ public struct EditProfileView: View {
                 .foregroundStyle(Color.primary4)
                 .frame(width: 10, height: 10)
 
-            Text("Auto Saved", bundle: .module)
+            Text("Saved", bundle: .module)
                 .foregroundStyle(Color.neutral3)
                 .font(.custom(FontName.poppinsRegular.rawValue, size: 12))
         }
         .opacity(store.isProfileSubmitted ? 1 : 0)
-        .animation(.easeIn, value: store.isProfileSubmitted)
+        .animation(reduceMotion ? nil : .easeIn, value: store.isProfileSubmitted)
         .padding(.horizontal, 30)
     }
 
@@ -378,13 +312,11 @@ public struct EditProfileView: View {
                 Group {
                     switch userImage {
                         case .none:
-                            if let imageURL = URL(string: profileImageURL) {
-                                MainActor.assumeIsolated {
-                                    SharedViews.RemoteImageView(url: imageURL)
-                                }
+                            if !profileImageURL.isEmpty, let imageURL = URL(string: profileImageURL) {
+                                SharedViews.RemoteImageView(url: imageURL)
                             }
                             else {
-                                Circle()
+                                Image(systemName: "person.crop.circle.fill").resizable()
                             }
                         case .some(let image):
                             image
@@ -396,38 +328,12 @@ public struct EditProfileView: View {
                 .frame(width: 92, height: 92)
             }
         )
+        .accessibilityLabel(Text("Change profile photo", bundle: .module))
     }
 
-#if os(iOS)
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button(
-                action: {
-                    store.send(.view(.backButtonTapped))
-                },
-                label: {
-                    HStack(spacing: 16) {
-                        Circle()
-                            .foregroundColor(Color.neutral6)
-                            .frame(width: 32, height: 32)
-                            .overlay {
-                                Image(systemName: "chevron.backward")
-                                    .resizable()
-                                    .foregroundStyle(Color.neutral2)
-                                    .frame(width: 7, height: 12)
-                                    .font(.headline)
-                            }
-
-                        Text("Edit Profile", bundle: .module)
-                            .font(.custom(FontName.poppinsBold.rawValue, size: 24))
-                            .foregroundStyle(Color.neutral2)
-                    }
-                }
-            )
-        }
-
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .primaryAction) {
             Button(
                 action: {
                     store.send(.view(.submitButtonTapped))
@@ -443,21 +349,22 @@ public struct EditProfileView: View {
                         )
                 }
             )
+            .disabled(store.imagePicker.isLoading || store.isDisabled)
         }
 
+        #if os(iOS)
         ToolbarItem(placement: .keyboard) {
             HStack {
-                Button(String(localized: "Done", bundle: .module)) {
-                    withAnimation {
-                        focusedField = nil
-                    }
+                Button {
+                    focusedField = nil
+                } label: {
+                    Text("Done", bundle: .module)
                 }
                 Spacer()
             }
         }
+        #endif
     }
-#endif
-
 }
 
 #Preview {

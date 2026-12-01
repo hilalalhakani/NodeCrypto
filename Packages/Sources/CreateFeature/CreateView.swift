@@ -17,7 +17,7 @@ public struct CreateView: View {
     public var body: some View {
         NavigationStack {
             ZStack {
-                Color.white
+                Color.neutral8
                     .ignoresSafeArea()
 
                 VStack(spacing: 0) {
@@ -37,18 +37,23 @@ public struct CreateView: View {
                                     action: \.internal.picker
                                 ),
                                 label: {
-                                    VStack(spacing: 10) {
-                                        Image("FileUpload")
-                                            .resizable()
-                                            .frame(width: 40, height: 40)
-                                        Text("PNG, GIF, WEBP, MP4 or MP3. Max 1Gb.", bundle: .module)
-                                            .font(Font(FontName.poppinsBold, size: 12))
-                                            .foregroundColor(.neutral4)
+                                    if store.selectedImages.isEmpty {
+                                        VStack(spacing: 10) {
+                                            Image(systemName: "photo.badge.plus")
+                                                .resizable()
+                                                .frame(width: 40, height: 40)
+                                            Text("Select images from your photo library.", bundle: .module)
+                                                .font(Font(FontName.poppinsBold, size: 12))
+                                                .foregroundColor(.neutral4)
+                                        }
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .padding(.vertical, 48)
+                                        .background(Color.neutral8)
+                                        .cornerRadius(24)
+                                    } else {
+                                        Text("Change selection", bundle: .module)
+                                            .font(Font(FontName.dmSansBold, size: 14))
                                     }
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .padding(.vertical, 48)
-                                    .background(Color.white)
-                                    .cornerRadius(24)
                                 }
                             )
                         )
@@ -63,7 +68,6 @@ public struct CreateView: View {
             ) { store in
                 ItemDetailsView(store: store)
             }
-            .onAppear { store.send(.view(.onAppear)) }
             #if canImport(UIKit)
             .navigationBarHidden(true)
             #endif
@@ -94,20 +98,9 @@ struct CreateTopBar: View {
             }
             .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("New collectible", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 12))
-                    .foregroundColor(.neutral1)
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .resizable()
-                        .frame(width: 16, height: 16)
-                        .foregroundColor(.green)
-                    Text("Auto saved", bundle: .module)
-                        .font(Font(FontName.poppinsBold, size: 12))
-                        .foregroundColor(.neutral4)
-                }
-            }
+            Text("New collectible", bundle: .module)
+                .font(Font(FontName.poppinsBold, size: 12))
+                .foregroundColor(.neutral1)
             Spacer()
             Button(action: onNext) {
                 Text("Next", bundle: .module)
@@ -128,6 +121,7 @@ struct CreateTopBar: View {
 }
 
 struct UploadFileSection<Picker: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let selectedImagesCount: Int
     let selectedImages: [CreateFeature.GalleryItem]
     let picker: Picker
@@ -153,15 +147,14 @@ struct UploadFileSection<Picker: View>: View {
                         .padding(.leading, 32)
                 }
 
-                if selectedImages.isEmpty {
-                    picker
-                        .transition(.opacity)
-                } else {
+                if !selectedImages.isEmpty {
                     SelectedImagesContent(items: selectedImages)
-                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                        .transition(.opacity)
                 }
+                picker
             }
             .frame(maxHeight: .infinity)
+            .animation(reduceMotion ? nil : .easeInOut, value: selectedImages.isEmpty)
         }
         .padding(24)
         .frame(maxHeight: .infinity)
@@ -188,7 +181,7 @@ struct SingleImageView: View {
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.white)
+            .background(Color.neutral8)
             .clipShape(RoundedRectangle(cornerRadius: 24))
             .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 5)
     }
@@ -204,7 +197,7 @@ struct MultipleImagesCarousel: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.white)
+                    .background(Color.neutral8)
                     .clipShape(RoundedRectangle(cornerRadius: 24))
                     .padding(.horizontal, 4)
             }

@@ -10,7 +10,6 @@ import DependenciesTestSupport
 import Foundation
 import SearchFeature
 import SharedModels
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -22,67 +21,59 @@ import Testing
 struct SearchSnapshotsTests {
 
     @Test
-    func testInitialStateWithSearchHistory() throws {
-        let store: StoreOf<SearchFeatureReducer> = .init(
-            initialState: SearchFeatureReducer.State(
+    func testInitialStateWithSearchHistory() {
+        let store = StoreOf<SearchFeatureReducer>.snapshot(
+            SearchFeatureReducer.State(
                 searchHistory: ["Ethereum", "NFT", "DeFi"]
             )
-        ) {
-            SearchFeatureReducer()
-        }
+        )
 
-        let searchView = SearchView(store: store)
-        try assert(searchView)
+        let searchView = NavigationStack { SearchView(store: store) }
+        assertScreenSnapshot(searchView)
     }
 
     @Test
-    func testSearchingStateWithNoResults() throws {
-        let store: StoreOf<SearchFeatureReducer> = .init(
-            initialState: SearchFeatureReducer.State(
-                searchBar: .init(searchText: "Bitcoin"),
+    func testSearchingStateWithNoResults() {
+        let store = StoreOf<SearchFeatureReducer>.snapshot(
+            SearchFeatureReducer.State(
+                searchBar: .init(searchText: "Cosmic"),
                 searchHistory: ["Ethereum", "NFT", "DeFi", "Web3"],
-                isSearching: true,
-                searchResults: []
+                searchResults: [],
+                isLoading: false
             )
-        ) {
-            SearchFeatureReducer()
-        }
+        )
 
-        let searchView = SearchView(store: store)
-        try assert(searchView)
+        let searchView = NavigationStack { SearchView(store: store) }
+        assertScreenSnapshot(searchView)
     }
 
     @Test
-    func testSearchingStateWithResults() throws {
-        let store: StoreOf<SearchFeatureReducer> = .init(
-            initialState: SearchFeatureReducer.State(
-                searchBar: .init(searchText: "Bitcoin"),
+    func testSearchingStateWithResults() {
+        let store = StoreOf<SearchFeatureReducer>.snapshot(
+            SearchFeatureReducer.State(
+                searchBar: .init(searchText: "Cosmic"),
                 searchHistory: ["Ethereum", "NFT", "DeFi", "Web3"],
-                isSearching: true,
-                searchResults: .init(uniqueElements: [.mockImage, .mockVideo])
+                searchResults: .init(uniqueElements: [.mock1]),
+                isLoading: false
             )
-        ) {
-            SearchFeatureReducer()
-        }
+        )
 
-        let searchView = SearchView(store: store)
-        try assert(searchView)
+        let searchView = NavigationStack { SearchView(store: store) }
+        assertScreenSnapshot(searchView)
     }
 
     @Test
-    func testInitialStateWithSearchHistory_french() throws {
-        let store: StoreOf<SearchFeatureReducer> = .init(
-            initialState: SearchFeatureReducer.State(
+    func testInitialStateWithSearchHistory_french() {
+        let store = StoreOf<SearchFeatureReducer>.snapshot(
+            SearchFeatureReducer.State(
                 searchHistory: ["Ethereum", "NFT", "DeFi"]
             )
-        ) {
-            SearchFeatureReducer()
-        }
+        )
 
-        let searchView = SearchView(store: store)
+        let searchView = NavigationStack { SearchView(store: store) }
             .environment(\.locale, Locale(identifier: "fr"))
 
-        try assert(searchView, named: "testInitialStateWithSearchHistory_fr")
+        assertScreenSnapshot(searchView, named: "testInitialStateWithSearchHistory_fr")
     }
 }
 #endif

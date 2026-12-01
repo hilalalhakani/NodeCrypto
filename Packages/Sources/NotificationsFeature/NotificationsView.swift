@@ -8,8 +8,6 @@
 import SwiftUI
 import APIClient
 import Dependencies
-import Keychain
-import AuthenticationClient
 import ComposableArchitecture
 import SharedModels
 import TCAHelpers
@@ -21,12 +19,13 @@ public struct NotificationFeature {
 
     public enum ItemsState: Equatable, Sendable {
         case empty
+        case failed
         case loaded
         case loading
     }
 
     @Dependency(\.apiClient.profile) var profileAPI
-    @Shared(.user) var user
+    private enum CancelID { case load }
 
     // MARK: - Initialization
     public init() {}
@@ -35,6 +34,11 @@ public struct NotificationFeature {
     @ObservableState
     public struct State: Equatable, Sendable {
         public var itemsState: ItemsState = .loading
+        @Shared(.creatorFollowOverrides) public var followOverrides: [String: Bool] = [:]
+
+        public func isFollowing(_ notification: SharedModels.Notification) -> Bool {
+            followOverrides[notification.creatorID] ?? notification.initiallyFollowing ?? false
+        }
         public var notifications: IdentifiedArrayOf<SharedModels.Notification> = .init()
         public init() {}
 
@@ -61,11 +65,14 @@ public struct NotificationFeature {
 
     //MARK: Delegate Actions
     @CasePathable
-    public enum DelegateAction: Sendable {}
+    public enum DelegateAction: Sendable { case goHome }
 
     @CasePathable
     public enum ViewAction: Sendable {
         case onAppear
+        case retryButtonTapped
+        case homeButtonTapped
+        case followButtonTapped(String)
     }
 
     // MARK: - Reducer
@@ -74,13 +81,13 @@ public struct NotificationFeature {
         //MARK: Internal Action Handler
         NestedAction(\.internal) { state, action in
             switch action {
-                case .onGetNotifications(.success(let nfts)):
-                    state.itemsState = nfts.isEmpty ? .empty : .loaded
-                    state.notifications = .init(uniqueElements: nfts)
+                case .onGetNotifications(.success(let notifications)):
+                    state.itemsState = notifications.isEmpty ? .empty : .loaded
+                    state.notifications = .init(notifications, uniquingIDsWith: { first, _ in first })
                     return .none
 
                 case .onGetNotifications(.failure):
-                    state.itemsState = .empty
+                    state.itemsState = .failed
                     return .none
             }
         }
@@ -88,18 +95,28 @@ public struct NotificationFeature {
         //MARK: View Action Handler
         NestedAction(\.view) { state, action in
             switch action {
-                case .onAppear:
-                    return .run { [profileAPI]send in
-                        await send(
-                            .internal(
-                                .onGetNotifications(
-                                    .init(catching: {
-                                        try await profileAPI.getNotifications()
-                                    })
-                                )
-                            )
-                        )
-                    }
+            case .homeButtonTapped:
+                return .send(.delegate(.goHome))
+
+            case let .followButtonTapped(creatorID):
+                guard let notification = state.notifications.first(where: { $0.creatorID == creatorID }) else {
+                    return .none
+                }
+                state.$followOverrides.withLock { overrides in
+                    overrides[creatorID] = !(overrides[creatorID] ?? notification.initiallyFollowing ?? false)
+                }
+                return .none
+
+            case .onAppear, .retryButtonTapped:
+                if case .onAppear = action, state.itemsState != .loading { return .none }
+                state.itemsState = .loading
+                return .run { [profileAPI] send in
+                    let notifications = try await profileAPI.getNotifications()
+                    await send(.internal(.onGetNotifications(.success(notifications))))
+                } catch: { error, send in
+                    await send(.internal(.onGetNotifications(.failure(error))))
+                }
+                .cancellable(id: CancelID.load, cancelInFlight: true)
             }
         }
 
@@ -112,7 +129,8 @@ public struct NotificationFeature {
 public struct NotificationsView: View {
 
     // MARK: - Properties
-    @Bindable var store: StoreOf<NotificationFeature>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let store: StoreOf<NotificationFeature>
 
     // MARK: - Initialization
     public init(store: StoreOf<NotificationFeature>) {
@@ -121,28 +139,32 @@ public struct NotificationsView: View {
 
     // MARK: - Body
     public var body: some View {
-            VStack(alignment: .leading) {
-                Text("Notifications", bundle: .module)
-                    .foregroundStyle(Color.neutral2)
-                    .font(.custom(FontName.poppinsBold.rawValue, size: 24))
-                    .padding(.horizontal, 16)
-                Group {
-                    switch store.itemsState {
-                        case .loading:
-                            ProgressView()
-                        case .loaded:
-                            notificationsList
-                        case .empty:
-                            emptyView
+        VStack(alignment: .leading) {
+            Text("Notifications", bundle: .module)
+                .foregroundStyle(Color.neutral2)
+                .font(.custom(FontName.poppinsBold.rawValue, size: 24))
+                .padding(.horizontal, 16)
+            Group {
+                switch store.itemsState {
+                case .loading:
+                    ProgressView()
+                case .loaded:
+                    notificationsList
+                case .empty:
+                    emptyView
+                case .failed:
+                    VStack {
+                        Text("Could not load notifications", bundle: .module)
+                        Button { store.send(.view(.retryButtonTapped)) } label: {
+                            Text("Retry", bundle: .module)
+                        }
                     }
                 }
-                .transition(.opacity.animation(.easeInOut))
-                .frame(maxWidth: .infinity ,maxHeight: .infinity)
-
-            .task {
-                store.send(.view(.onAppear))
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(reduceMotion ? nil : .easeInOut, value: store.itemsState)
         }
+        .task { await store.send(.view(.onAppear)).finish() }
     }
 
     // MARK: - View Components
@@ -152,9 +174,9 @@ public struct NotificationsView: View {
             Text("No recents", bundle: .module)
                 .foregroundStyle(Color.neutral2)
                 .font(.custom(FontName.dmSansBold.rawValue, size: 40))
-            Button(action: {}, label: {
+            Button { store.send(.view(.homeButtonTapped)) } label: {
                 Text("Get Home", bundle: .module)
-            })
+            }
             .buttonStyle(.borderedProminent)
             .foregroundStyle(Color.neutral8)
             .font(.custom(FontName.dmSansBold.rawValue, size: 16))
@@ -172,9 +194,15 @@ public struct NotificationsView: View {
                             .foregroundStyle(Color.primary1)
                             .frame(width: 8, height: 8)
 
-                        SharedViews.RemoteImageView(url: .init(string: notification.senderImageURLString)!)
-                            .clipShape(.circle)
-                            .frame(width: 42, height: 42)
+                        Group {
+                            if let url = URL(string: notification.senderImageURLString) {
+                                RemoteImageView(url: url)
+                            } else {
+                                Image(systemName: "person.crop.circle")
+                            }
+                        }
+                        .clipShape(.circle)
+                        .frame(width: 42, height: 42)
 
                         VStack(alignment: .leading) {
                             HStack {
@@ -193,11 +221,13 @@ public struct NotificationsView: View {
                                 .foregroundStyle(Color.neutral4)
                                 .font(.custom(FontName.poppinsRegular.rawValue, size: 12))
                         }
-                        Button(action: {}, label: {
-                            Text("Follow", bundle: .module)
+                        Button {
+                            store.send(.view(.followButtonTapped(notification.creatorID)))
+                        } label: {
+                            Text(store.state.isFollowing(notification) ? "Unfollow" : "Follow", bundle: .module)
                                 .padding(.vertical, 8)
                                 .padding(.horizontal, 16)
-                        })
+                        }
                         .foregroundStyle(Color.neutral2)
                         .font(.custom(FontName.dmSansBold.rawValue, size: 12))
                         .tint(.clear)

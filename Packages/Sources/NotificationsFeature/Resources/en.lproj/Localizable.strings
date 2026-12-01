@@ -15,3 +15,7 @@
 
 /* No comment provided by engineer. */
 "No notifications yet" = "No notifications yet";
+
+"Could not load notifications" = "Could not load notifications";
+"Retry" = "Retry";
+"Unfollow" = "Unfollow";

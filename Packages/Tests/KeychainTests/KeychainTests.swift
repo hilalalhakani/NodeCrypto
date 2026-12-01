@@ -1,68 +1,29 @@
-//import ComposableArchitecture
-//import Testing
-//import Keychain
-//import XCTest
-//import SharedModels
-//
-////This is crashing since keychain sharing is turned off
-//
-//@MainActor
-//@Suite(.serialized)
-//struct KeychainTests {
-//    let keychain = KeychainManager.live(service: "TestService")
-//    let key = KeychainKey.user
-//    let value = "TestValue".data(using: .utf8)!
-//
-//    /// Tests adding a new item with valid data. Expects successful addition without errors.
-//    @Test func test_addItemWithValidData_success() {
-//        #expect(throws: Never.self) {
-//            cleanup()
-//            try setValue()
-//            let retrievedValue = try self.keychain.get(key: self.key)
-//            #expect(self.value == retrievedValue)
-//        }
-//    }
-//
-//    @Test
-//    /// Tests retrieving an added item with valid data. Expects successful retrieval without errors.
-//    func test_retriveItem_success() {
-//        #expect(throws: Never.self) { [self] in
-//            cleanup()
-//            try setValue()
-//            let retrievedValue = try self.keychain.get(key: self.key)
-//            #expect(try self.keychain.contains(key: self.key) == true)
-//            #expect(self.value == retrievedValue)
-//        }
-//    }
-////
-////    @Test
-////    /// Tests deleting an added item with valid data. Expects successful deletion without errors.
-////    func test_deleteItem_success() {
-////        #expect(throws: Never.self) {
-////            cleanup()
-////            try setValue()
-////            try self.keychain.delete(self.key)
-////            #expect(try self.keychain.contains(key: self.key) == false)
-////        }
-////    }
-////
-////    @Test
-////    /// Tests deleting an added item with valid data. Expects successful deletion without errors.
-////    func test_deleteAll_success() {
-////        #expect(throws: Never.self) {
-////            cleanup()
-////            try setValue()
-////            try self.keychain.deleteAll()
-////            #expect(try self.keychain.contains(key: self.key) == false)
-////        }
-////    }
-//
-//
-//    func setValue() throws {
-//        try keychain.set(value, key)
-//    }
-//
-//    func cleanup() {
-//        try? keychain.deleteAll()
-//    }
-//}
+import Foundation
+import Keychain
+import Testing
+
+struct KeychainTests {
+    @Test func writeReadReplaceAndDelete() throws {
+        let keychain = KeychainManager.test()
+        #expect(try !keychain.contains(.user))
+        #expect(throws: KeychainManager.Error.itemNotFound) { try keychain.get(.user) }
+        try keychain.set(Data([1]), .user)
+        #expect(try keychain.contains(.user))
+        #expect(try keychain.get(.user) == Data([1]))
+        try keychain.set(Data([2]), .user)
+        #expect(try keychain.get(.user) == Data([2]))
+        try keychain.delete(.user)
+        try keychain.delete(.user)
+        #expect(try !keychain.contains(.user))
+    }
+
+    @Test func clearingOneStorePreservesOtherStores() throws {
+        let first = KeychainManager.test()
+        let second = KeychainManager.test()
+        try first.set(Data([1]), .user)
+        try second.set(Data([2]), .user)
+        try first.deleteAll()
+        #expect(try !first.contains(.user))
+        #expect(try second.get(.user) == Data([2]))
+    }
+}

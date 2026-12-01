@@ -5,10 +5,7 @@
 //  Created by HH on 09/12/2023.
 //
 
-import Combine
 import Foundation
-
-//import Dependencies
 
 public struct User: Identifiable, Hashable, Sendable, Codable, Equatable {
     public var id: String
@@ -17,6 +14,9 @@ public struct User: Identifiable, Hashable, Sendable, Codable, Equatable {
     public var mobileNumber: String
     public var profileImage: String
     public var walletAddress: String
+    public var twitterHandle: String?
+    public var instagramHandle: String?
+    public var coverImage: String?
     public var profileDescription: String
 
     public init(
@@ -26,7 +26,10 @@ public struct User: Identifiable, Hashable, Sendable, Codable, Equatable {
         mobileNumber: String,
         profileImage: String,
         walletAddress: String,
-        profileDescription: String
+        profileDescription: String,
+        twitterHandle: String? = nil,
+        instagramHandle: String? = nil,
+        coverImage: String? = nil
     ) {
         self.id = id
         self.email = email
@@ -34,18 +37,24 @@ public struct User: Identifiable, Hashable, Sendable, Codable, Equatable {
         self.mobileNumber = mobileNumber
         self.profileImage = profileImage
         self.walletAddress = walletAddress
+        self.twitterHandle = twitterHandle
+        self.instagramHandle = instagramHandle
+        self.coverImage = coverImage
         self.profileDescription = profileDescription
     }
 }
 
 extension User {
-    public static var mock1: User {
+    public static var mock1: User { localAccount }
+
+    /// The sample profile available on this device. Wallet selection opens this demo profile.
+    public static var localAccount: User {
         User(
             id: "00000000-0000-0000-0000-000000000001",
-            email: "bob@gmail.com",
+            email: "john@example.com",
             fullName: "John Doe",
-            mobileNumber: "96171123456",
-            profileImage: "https://d2qp0siotla746.cloudfront.net/img/use-cases/profile-picture/template_0.jpg",
+            mobileNumber: "+1 202-555-0100",
+            profileImage: "app://art/Collection3",
             walletAddress: "0x12324daadsd",
             profileDescription: "Hello world, I'm John from Japan. I create beautiful stuff"
         )

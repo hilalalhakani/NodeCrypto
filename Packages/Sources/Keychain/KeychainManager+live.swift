@@ -1,120 +1,59 @@
 import Foundation
-//
-//  File.swift
-//
-//
-//  Created by HH on 20/04/2023.
-//
 import Security
 
 public extension KeychainManager {
     static func live(service: String) -> Self {
-        .init { value, key in
+        @Sendable func query(_ key: KeychainKey? = nil) -> [String: Any] {
+            var query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service
+            ]
+            if let key { query[kSecAttrAccount as String] = key.rawValue }
+            return query
+        }
 
-            let status = SecItemCopyMatching(
-                [
-                    kSecClass: kSecClassGenericPassword,
-                    kSecAttrAccount: key.rawValue,
-                    kSecAttrService: service,
-                    kSecReturnData: false
-                ] as NSDictionary, nil
-            )
-            switch status {
-            case errSecSuccess:
-                //Update
+        @Sendable func check(_ status: OSStatus) throws {
+            guard status == errSecSuccess else { throw Error.securityError(status) }
+        }
 
-                    let updateQuery: [CFString: Any] = [
-                        kSecClass: kSecClassGenericPassword,
-                        kSecAttrService: service as CFString,
-                        kSecAttrAccount: key.rawValue
-                    ]
+        @Sendable func delete(_ key: KeychainKey?) throws {
+            let status = SecItemDelete(query(key) as CFDictionary)
+            if status != errSecItemNotFound { try check(status) }
+        }
 
-                    let newAttributes: [CFString: Any] = [
-                        kSecAttrAccount: key.rawValue,
-                        kSecValueData: value
-                    ]
+        return Self { data, key in
+            let attributes = [kSecValueData as String: data]
+            let search = query(key)
+            let status = SecItemUpdate(search as CFDictionary, attributes as CFDictionary)
+            guard status == errSecItemNotFound else { return try check(status) }
 
-                   let status = SecItemUpdate(updateQuery as CFDictionary, newAttributes as CFDictionary)
-
-                    guard status == errSecSuccess else { throw Error.operationError }
-            case errSecItemNotFound:
-                //Add
-                    let status = SecItemAdd(
-                        [
-                            kSecClass: kSecClassGenericPassword,
-                            kSecAttrAccount: key.rawValue,
-                            kSecAttrService: service,
-                            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock,
-                            kSecValueData: value
-                        ] as NSDictionary, nil
-                    )
-                    guard status == errSecSuccess else { throw Error.operationError }
-
-
-            default:
-                throw Error.securityError(status)
+            var record = search
+            record[kSecValueData as String] = data
+            record[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            let added = SecItemAdd(record as CFDictionary, nil)
+            if added == errSecDuplicateItem {
+                try check(SecItemUpdate(search as CFDictionary, attributes as CFDictionary))
+            } else {
+                try check(added)
             }
         } delete: { key in
-
-            let status = SecItemDelete(
-                [
-                    kSecClass: kSecClassGenericPassword,
-                    kSecAttrAccount: key.rawValue,
-                    kSecAttrService: service
-                ] as NSDictionary)
-            guard status == errSecSuccess else { throw Error.operationError }
-
+            try delete(key)
         } deleteAll: {
-            let status = SecItemDelete(
-                [
-                    kSecClass: kSecClassGenericPassword
-                ] as NSDictionary)
-            guard status == errSecSuccess else { throw Error.operationError }
-
+            try delete(nil)
         } get: { key in
-
-            /// Result of getting the item
-            var result: AnyObject?
-            /// Status for the query
-            let status = SecItemCopyMatching(
-                [
-                    kSecClass: kSecClassGenericPassword,
-                    kSecAttrAccount: key.rawValue,
-                    kSecAttrService: service,
-                    kSecReturnData: true
-                ] as NSDictionary, &result
-            )
-            // Switch to conditioning statement
-            switch status {
-            case errSecSuccess:
-                if let data = result as? Data {
-                    return data
-                } else {
-                    throw Error.itemNotFound
-                }
-            case errSecItemNotFound:
-                throw Error.itemNotFound
-            default:
-                throw Error.securityError(status)
-            }
-
+            var search = query(key)
+            search[kSecReturnData as String] = true
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(search as CFDictionary, &result)
+            if status == errSecItemNotFound { throw Error.itemNotFound }
+            try check(status)
+            guard let data = result as? Data else { throw Error.operationError }
+            return data
         } contains: { key in
-            let status = SecItemCopyMatching(
-                [
-                    kSecClass: kSecClassGenericPassword,
-                    kSecAttrAccount: key.rawValue,
-                    kSecAttrService: service,
-                    kSecReturnData: false
-                ] as NSDictionary, nil
-            )
-            switch status {
-            case errSecSuccess:
-                return true
-            case errSecItemNotFound:
-                return false
-            default:
-                throw Error.securityError(status)
-            }
+            let status = SecItemCopyMatching(query(key) as CFDictionary, nil)
+            if status == errSecItemNotFound { return false }
+            try check(status)
+            return true
         }
     }
 }

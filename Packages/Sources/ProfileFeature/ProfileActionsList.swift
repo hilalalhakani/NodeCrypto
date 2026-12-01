@@ -1,118 +1,70 @@
-//
-//  File.swift
-//
-//
-//  Created by Hilal Hakkani on 27/04/2024.
-//
-
-import Foundation
-import SwiftUI
+import ComposableArchitecture
+import SharedViews
 import StyleGuide
+import SwiftUI
 
 public struct ProfileActionsList: View {
+    let store: StoreOf<ProfileFeatureReducer>
     let editButtonPressed: () -> Void
-    let shareButtonPressed: () -> Void
-    let replaceButtonPressed: () -> Void
-    let removeButtonPressed: () -> Void
 
-    public init(
-        editButtonPressed: @escaping () -> Void,
-        shareButtonPressed: @escaping () -> Void,
-        replaceButtonPressed: @escaping () -> Void,
-        removeButtonPressed: @escaping () -> Void
-    ) {
+    public init(store: StoreOf<ProfileFeatureReducer>, editButtonPressed: @escaping () -> Void) {
+        self.store = store
         self.editButtonPressed = editButtonPressed
-        self.shareButtonPressed = shareButtonPressed
-        self.replaceButtonPressed = replaceButtonPressed
-        self.removeButtonPressed = removeButtonPressed
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            ProfileActionItem(
-                title: "Edit profile",
-                icon: Image(systemName: "pencil"),
-                action: editButtonPressed
-            )
-            .foregroundStyle(
-                Color.primary1,
-                Color.primary1
-            )
+            Button(action: editButtonPressed) {
+                Self.rowLabel("Edit Profile", icon: "pencil")
+            }
+            .foregroundStyle(Color.primary1)
 
             Divider()
-                .foregroundStyle(.gray)
 
-            ProfileActionItem(
-                title: "Share",
-                icon: Image(systemName: "square.and.arrow.up"),
-                action: shareButtonPressed
-            )
-            .foregroundStyle(
-                Color.neutral2,
-                Color.neutral4
-            )
+            if let user = store.user {
+                ShareLink(item: [user.fullName, user.walletAddress].filter { !$0.isEmpty }.joined(separator: "\n")) {
+                    Self.rowLabel("Share", icon: "square.and.arrow.up")
+                }
+            }
 
-            ProfileActionItem(
-                title: "Replace cover",
-                icon: Image(systemName: "photo"),
-                action: replaceButtonPressed
-            )
-            .foregroundStyle(
-                Color.neutral2,
-                Color.neutral4
-            )
+            ImagePickerView(store: store.scope(state: \.coverPicker, action: \.internal.coverPicker)) {
+                Self.rowLabel("Replace cover", icon: "photo")
+            }
 
-            ProfileActionItem(
-                title: "Remove cover",
-                icon: Image(systemName: "xmark"),
-                action: removeButtonPressed
-            )
-            .foregroundStyle(
-                Color.neutral2,
-                Color.neutral4
-            )
+            if store.user?.coverImage != nil {
+                Button {
+                    store.send(.view(.removeCover))
+                } label: {
+                    Self.rowLabel("Remove cover", icon: "xmark")
+                }
+                .disabled(store.coverPicker.isLoading)
+            }
+
+            Button(role: .destructive) {
+                store.send(.view(.logout))
+            } label: {
+                Self.rowLabel("Sign out", icon: "rectangle.portrait.and.arrow.right")
+            }
         }
-        .padding([.vertical, .horizontal], 25)
-        .background(Color.neutral8)
-        .cornerRadius(12)
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.neutral2)
+        .padding(25)
+        .background(Color.neutral8, in: RoundedRectangle(cornerRadius: 12))
         .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
-        .padding(.vertical, 108)
+        .padding(.vertical, 64)
         .padding(.horizontal, 25)
         .fixedSize()
     }
-}
 
-struct ProfileActionItem: View {
-    let title: String
-    let icon: Image
-    let action: () -> Void
-    var body: some View {
-
-        Button {
-            action()
-        } label: {
-            HStack {
-
-                Text(title)
-                    .font(.init(FontName.dmSansBold, size: 16))
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                icon
-                    .foregroundStyle(.secondary)
-
-            }
+    private static func rowLabel(_ title: LocalizedStringKey, icon: String) -> some View {
+        HStack {
+            Text(title, bundle: .module)
+                .font(.init(FontName.dmSansBold, size: 16))
+            Spacer()
+            Image(systemName: icon)
+                .accessibilityHidden(true)
         }
-        .frame(minWidth: 200)
+        .frame(minWidth: 180)
+        .contentShape(Rectangle())
     }
-}
-
-#Preview {
-    ProfileActionsList(
-        editButtonPressed: {},
-        shareButtonPressed: {},
-        replaceButtonPressed: {},
-        removeButtonPressed: {}
-    )
 }

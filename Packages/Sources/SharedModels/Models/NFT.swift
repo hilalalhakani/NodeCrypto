@@ -14,15 +14,23 @@ public struct NFT: Codable, Equatable, Hashable, Sendable {
     public var videoURL: String
     public var isLiked: Bool
 
+    public var title: String?
+    public var price: String?
+
     enum CodingKeys: String, CodingKey {
         case isNew
         case isVideo
         case imageURL = "image"
         case videoURL
-        case isLiked
+        case isLiked, title, price
     }
 
-    public init(isNew: Bool, isVideo: Bool, imageURL: String, videoURL: String, isLiked: Bool = true) {
+    public init(
+        isNew: Bool, isVideo: Bool, imageURL: String, videoURL: String,
+        isLiked: Bool = true, title: String? = nil, price: String? = nil
+    ) {
+        self.title = title
+        self.price = price
         self.isNew = isNew
         self.isVideo = isVideo
         self.imageURL = imageURL
@@ -30,17 +38,8 @@ public struct NFT: Codable, Equatable, Hashable, Sendable {
         self.isLiked = isLiked
     }
 
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(imageURL)
-        hasher.combine(isNew)
-        hasher.combine(isVideo)
-        hasher.combine(videoURL)
-        hasher.combine(isLiked)
-    }
 }
 
 extension NFT: Identifiable {
-    public var id: Int {
-        self.hashValue
-    }
+    public var id: String { imageURL }
 }

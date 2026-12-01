@@ -6,55 +6,31 @@ import CoreText
 private final class FontRegistrar: @unchecked Sendable {
     static let shared = FontRegistrar()
 
-    struct FontDescription: Hashable {
-        let bundleIdentifier: String
-        let fontName: String
-        let fontExtension: String
-    }
-
-    private var registered = Set<FontDescription>()
+    private var registered = Set<URL>()
     private let lock = NSLock()
 
-    func contains(_ description: FontDescription) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return registered.contains(description)
-    }
-
-    func insert(_ description: FontDescription) {
-        lock.lock(); defer { lock.unlock() }
-        registered.insert(description)
+    func register(_ url: URL) -> Bool {
+        lock.withLock {
+            guard !registered.contains(url) else { return true }
+            var error: Unmanaged<CFError>?
+            if !CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) {
+                guard let registrationError = error?.takeRetainedValue(),
+                      CFErrorGetDomain(registrationError) as String == kCTFontManagerErrorDomain as String,
+                      CFErrorGetCode(registrationError) == CTFontManagerError.alreadyRegistered.rawValue
+                else { return false }
+            }
+            registered.insert(url)
+            return true
+        }
     }
 }
 
 @discardableResult
 func _registerFont(bundle: Bundle, fontName: String, fontExtension: String) -> Bool {
-    let key = FontRegistrar.FontDescription(
-        bundleIdentifier: bundle.bundleIdentifier ?? "",
-        fontName: fontName,
-        fontExtension: fontExtension
-    )
-    guard !FontRegistrar.shared.contains(key) else { return true }
-
     guard let url = bundle.url(forResource: fontName, withExtension: fontExtension) else {
-        print("Couldn't find font \(fontName)")
         return false
     }
-    guard let provider = CGDataProvider(url: url as CFURL),
-          let font = CGFont(provider) else {
-        print("Couldn't load font \(fontName)")
-        return false
-    }
-
-    var error: Unmanaged<CFError>?
-    let success = CTFontManagerRegisterGraphicsFont(font, &error)
-    if !success {
-        let description = error?.takeRetainedValue().localizedDescription ?? "unknown error"
-        print("RegisterFonts: failed to register \(fontName): \(description)")
-        return false
-    }
-
-    FontRegistrar.shared.insert(key)
-    return true
+    return FontRegistrar.shared.register(url)
 }
 
 // MARK: - Bulk registration (shared, runs exactly once across all platforms)
