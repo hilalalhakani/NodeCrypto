@@ -8,24 +8,29 @@
 import SwiftUI
 import StyleGuide
 import SharedViews
+import SharedModels
 
 struct ItemDetails: View {
+    let nft: NFTItem
+
     var body: some View {
         VStack(alignment: .leading) {
-            Text("Mind")
-                .font(.init(FontName.poppinsBold, size: 25))
-                .foregroundColor(.gray)
+            Text(nft.name)
+                .font(Font(.poppinsBold, size: 25))
+                .foregroundStyle(.gray)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack {
-                SharedViews.RemoteImageView(url: URL(string: "https://dummyimage.com/600x400/000/fff")!)
-                    .frame(width: 20, height: 20)
-                    .clipShape(Circle())
+                if let url = URL(string: nft.creatorImage) {
+                    RemoteImageView(url: url)
+                        .frame(width: 20, height: 20)
+                        .clipShape(Circle())
+                }
 
-                Text("Jailyn Corona")
-                    .font(.init(FontName.poppinsBold, size: 12))
-                    .foregroundColor(Color.neutral3)
+                Text(nft.creator)
+                    .font(Font(.poppinsBold, size: 12))
+                    .foregroundStyle(Color.neutral3)
                     .lineLimit(1)
 
             }

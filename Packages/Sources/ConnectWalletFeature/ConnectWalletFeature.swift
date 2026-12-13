@@ -1,180 +1,144 @@
-import Foundation
+import AnalyticsClient
+import ComposableArchitecture
+import SharedModels
+import SharedViews
 import StyleGuide
 import SwiftUI
-import ComposableArchitecture
-import TCAHelpers
-import SharedModels
 
 @Reducer
 public struct ConnectWalletFeature: Sendable {
-  // MARK: - Initialization
-  public init() {}
+    @Dependency(\.analyticsClient.sendAnalytics) var sendAnalytics
 
-  // MARK: - State
-  @ObservableState
-  public struct State: Equatable, Sendable {
-    public var showPopup = false
-    public var selectedWallet: WalletType? = .none
-    @Presents public var connectWallet: ConnectingWalletViewReducer.State?
     public init() {}
-  }
 
-  // MARK: - Action
-  @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-    case view(ViewAction)
-    case `internal`(InternalAction)
-    case delegate(DelegateAction)
-  }
+    @ObservableState
+    public struct State: Equatable, Sendable {
+        @Presents public var destination: Destination.State?
+        var isConfirmingWallet: Bool { destination?.confirmation != nil }
 
-  @CasePathable
-    public enum InternalAction: Sendable {
-    case connectWalletView(PresentationAction<ConnectingWalletViewReducer.Action>)
-  }
-
-  @CasePathable
-    public enum DelegateAction: Sendable {}
-
-  @CasePathable
-    public enum ViewAction: Sendable {
-    case onButtonSelect(WalletType)
-    case cancelButtonPressed
-    case openButtonPressed
-    case popConnectingWalletView
-  }
-
-  // MARK: - Reducer
-  public var body: some ReducerOf<Self> {
-
-    CombineReducers {
-
-      AnalyticsReducer { state, action in
-
-        switch action {
-
-        case .view(let viewAction):
-          switch viewAction {
-
-          case .onButtonSelect(let wallet):
-            return .event(name: "walletSelected", properties: ["wallet": wallet.rawValue])
-
-          default:
-            return .none
-          }
-
-        default:
-          return .none
-        }
-      }
-
-      NestedAction(\.view) { state, action in
-        switch action {
-        case .onButtonSelect(let wallet):
-          state.selectedWallet = wallet
-          state.showPopup = true
-          return .none
-        case .cancelButtonPressed:
-          state.showPopup = false
-          return .none
-        case .openButtonPressed:
-          state.showPopup = false
-          if let selectedWallet = state.selectedWallet {
-            state.connectWallet = .init(wallet: selectedWallet)
-          }
-          return .none
-        case .popConnectingWalletView:
-          state.connectWallet = nil
-          return .none
-        }
-      }
-
-      NestedAction(\.internal) { state, action in
-
-        switch action {
-
-        case .connectWalletView(.presented(.delegate(.backButtonPressed))):
-          state.connectWallet = nil
-          return .none
-
-        case .connectWalletView(.presented(.delegate(.alertDismissed))):
-          state.connectWallet = nil
-          return .none
-
-        default:
-          return .none
-        }
-
-      }
+        public init() {}
     }
-    .ifLet(\.$connectWallet, action: \.internal.connectWalletView) {
-      ConnectingWalletViewReducer()
+
+    @Reducer
+    public enum Destination {
+        @ReducerCaseIgnored case confirmation(WalletType)
+        case connecting(ConnectingWallet)
     }
-  }
+
+    public enum Action: ViewAction, Sendable {
+        case delegate(Delegate)
+        case destination(PresentationAction<Destination.Action>)
+        case view(View)
+
+        @CasePathable
+        public enum View: Sendable {
+            case cancelButtonTapped
+            case openButtonTapped
+            case walletSelected(WalletType)
+        }
+
+        @CasePathable
+        public enum Delegate: Sendable {
+            case connected
+        }
+    }
+
+    public var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case let .view(.walletSelected(wallet)):
+                guard state.destination == nil else { return .none }
+                state.destination = .confirmation(wallet)
+                return .run { _ in
+                    sendAnalytics(.event(name: "walletSelected", properties: ["wallet": wallet.rawValue]))
+                }
+
+            case .view(.cancelButtonTapped):
+                guard state.isConfirmingWallet else { return .none }
+                state.destination = nil
+                return .none
+
+            case .view(.openButtonTapped):
+                guard let wallet = state.destination?.confirmation else { return .none }
+                state.destination = .connecting(.init(wallet: wallet))
+                return .send(.destination(.presented(.connecting(.connect))))
+
+            case .destination(.presented(.connecting(.delegate(.connected)))):
+                return .send(.delegate(.connected))
+
+            case .destination, .delegate:
+                return .none
+            }
+        }
+        .ifLet(\.$destination, action: \.destination)
+    }
 }
 
-// MARK: - ConnectWalletView
+extension ConnectWalletFeature.Destination.State: Equatable, Sendable {}
+extension ConnectWalletFeature.Destination.Action: Sendable {}
+
+@ViewAction(for: ConnectWalletFeature.self)
 public struct ConnectWalletView: View {
-  // MARK: - Properties
-  @Bindable var store: StoreOf<ConnectWalletFeature>
+    @Bindable public var store: StoreOf<ConnectWalletFeature>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  // MARK: - Initialization
-  public init(store: StoreOf<ConnectWalletFeature>) {
-    self.store = store
-  }
-
-  // MARK: - Body
-  public var body: some View {
-    NavigationStack {
-      ZStack {
-
-       BackgroundLinearGradient()
-
-        VStack(alignment: .center) {
-
-          Image("Background", bundle: .module)
-            .resizable()
-            .scaledToFit()
-
-          Text("Connect Wallet", bundle: .module)
-            .multilineTextAlignment(.center)
-            .font(Font(FontName.poppinsBold, size: 24))
-            .foregroundStyle(Color.neutral2)
-
-          Spacer()
-
-          ListView(didSelectButton: { store.send(.view(.onButtonSelect($0)), animation: .easeIn) })
-            .frame(height: 350)
-            .padding(.horizontal, 20)
-
-        }
-        .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.vertical)
-      }
-      .navigationDestination(
-        item: $store.scope(state: \.connectWallet, action: \.internal.connectWalletView)
-      ) { store in
-        ConnectingWalletView(store: store)
-          .navigationBarBackButtonHidden(true)
-      }
+    public init(store: StoreOf<ConnectWalletFeature>) {
+        self.store = store
     }
-    .popup(
-      isPresented: store.showPopup,
-      confirmAction: {
-        store.send(.view(.openButtonPressed), animation: .easeIn)
-      },
-      cancelAction: {
-        store.send(.view(.cancelButtonPressed), animation: .easeIn)
-      }
-    )
-  }
+
+    public var body: some View {
+        ZStack {
+            NavigationStack {
+                ZStack {
+                    BackgroundLinearGradient(colors: [.connectWalletGradient1, .connectWalletGradient2])
+                        .ignoresSafeArea()
+
+                    VStack {
+                        Image("Background", bundle: .module)
+                            .resizable()
+                            .scaledToFit()
+                            .accessibilityHidden(true)
+
+                        Text("Connect Wallet", bundle: .module)
+                            .multilineTextAlignment(.center)
+                            .font(Font(.poppinsBold, size: 24))
+                            .foregroundStyle(Color.neutral2)
+                            .accessibilityAddTraits(.isHeader)
+
+                        Spacer()
+
+                        WalletList { send(.walletSelected($0)) }
+                            .frame(idealHeight: 350, maxHeight: 350)
+                            .padding(.horizontal, 20)
+                            .layoutPriority(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical)
+                }
+                .navigationDestination(
+                    item: $store.scope(\.$destination, action: \.destination).connecting
+                ) { store in
+                    ConnectingWalletView(store: store)
+                        .navigationBarBackButtonHidden(true)
+                }
+            }
+            .accessibilityHidden(store.isConfirmingWallet)
+            .allowsHitTesting(!store.isConfirmingWallet)
+
+            if store.isConfirmingWallet {
+                WalletConfirmation(
+                    confirm: { send(.openButtonTapped) },
+                    cancel: { send(.cancelButtonTapped) }
+                )
+                .transition(.opacity)
+                .zIndex(1)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut, value: store.isConfirmingWallet)
+    }
 }
 
-// MARK: - Preview
-#Preview {
-  ConnectWalletView(
-    store: .init(
-      initialState: .init(),
-      reducer: { ConnectWalletFeature() }
-    )
-  )
+@available(iOS 18, macOS 15, *)
+#Preview(traits: .dependencies { try $0.bootstrapDatabase() }) {
+    ConnectWalletView(store: Store(initialState: .init()) { ConnectWalletFeature() })
 }

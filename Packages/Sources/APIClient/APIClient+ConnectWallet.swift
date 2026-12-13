@@ -1,18 +1,13 @@
-@_exported import Dependencies
-import Foundation
-@_exported import SharedModels
+import DependenciesMacros
+import SharedModels
 
 extension APIClient {
+    @DependencyClient
     public struct ConnectWallet: Sendable {
-        public var connectWallet: @Sendable (WalletType, String) async throws -> User
-        public enum Error: Swift.Error {
+        public var connectWallet: @Sendable (_ wallet: WalletType) async throws -> User
+
+        public enum Error: Swift.Error, Equatable {
             case accountNotFound
         }
-        public init(
-            _ connectWallet: @escaping @Sendable (WalletType, String) async throws -> User = { _,_ in .mock1 }
-        ) {
-            self.connectWallet = connectWallet
-        }
-   }
+    }
 }
-

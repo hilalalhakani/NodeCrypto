@@ -1,18 +1,18 @@
 import ComposableArchitecture
+import SharedViews
 import StyleGuide
 import SwiftUI
-import TCAHelpers
-import SharedViews
 
+@ViewAction(for: ItemDetailsFeature.self)
 public struct ItemDetailsView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<ItemDetailsFeature>
+    @Bindable public var store: StoreOf<ItemDetailsFeature>
 
     enum Field: Hashable {
         case label, description, price
     }
 
-    @FocusState fileprivate var focusedField: Field?
+    @FocusState private var focusedField: Field?
 
     // MARK: - Initialization
     public init(store: StoreOf<ItemDetailsFeature>) {
@@ -23,63 +23,55 @@ public struct ItemDetailsView: View {
     public var body: some View {
         ZStack {
             Color.neutral8
-                .edgesIgnoringSafeArea(.all)
+                .ignoresSafeArea()
                 .onTapGesture {
                     focusedField = nil
                 }
 
             VStack(spacing: 0) {
-                ItemDetailsTopBar(
-                    onBack: { store.send(.view(.backButtonTapped)) },
-                    onNext: { store.send(.view(.nextButtonTapped)) }
+                CreateTopBar(
+                    isNextButtonEnabled: store.canContinue,
+                    onBack: { send(.backButtonTapped) },
+                    onNext: { send(.nextButtonTapped) }
                 )
 
                 BottomSheetBackground(cornerRadius: 32) {
                     VStack(alignment: .leading, spacing: 32) {
                         ItemDetailsHeader()
-                        
+
                         LabelFieldSection(
-                            text: $store.label.sending(\.view.labelChanged),
+                            text: $store.label,
                             focusedField: $focusedField
                         )
-                        
+
                         DescriptionFieldSection(
-                            text: $store.description.sending(\.view.descriptionChanged),
+                            text: $store.description,
                             focusedField: $focusedField
                         )
-                        
+
                         PriceTypeSelector(
                             isFixedPrice: store.isFixedPrice,
-                            onFixedPrice: { store.send(.view(.fixedPriceTapped)) },
-                            onLiveAuction: { store.send(.view(.liveAuctionTapped)) }
+                            onFixedPrice: { send(.fixedPriceTapped) },
+                            onLiveAuction: { send(.liveAuctionTapped) }
                         )
-                        
+
                         PricingGridSection(
-                            price: $store.price.sending(\.view.priceChanged),
-                            currency: store.currency,
-                            royalties: store.royalties,
-                            onCurrencyChange: { store.send(.view(.currencyChanged($0))) },
-                            onRoyaltiesChange: { store.send(.view(.royaltiesChanged($0))) },
+                            isFixedPrice: store.isFixedPrice,
+                            price: $store.price,
+                            currency: $store.currency,
+                            royalties: $store.royalties,
                             focusedField: $focusedField
                         )
-                        
+
                         TogglesSection(
-                            isUnlockOncePurchased: $store.isUnlockOncePurchased.sending(\.view.unlockOncePurchasedChanged),
-                            isPutOnSale: $store.isPutOnSale.sending(\.view.putOnSaleChanged)
+                            isUnlockOncePurchased: $store.isUnlockOncePurchased,
+                            isPutOnSale: $store.isPutOnSale
                         )
                     }
                     .padding(24)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        focusedField = nil
-                    }
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
-        }
-        .navigationDestination(
-            item: $store.scope(state: \.collectible, action: \.internal.collectible)
-        ) { store in
-            CollectibleView(store: store)
         }
         #if canImport(UIKit)
         .navigationBarHidden(true)
@@ -89,73 +81,25 @@ public struct ItemDetailsView: View {
 
 // MARK: - Subviews
 
-struct ItemDetailsTopBar: View {
-    let onBack: () -> Void
-    let onNext: () -> Void
-
-    var body: some View {
-        HStack(spacing: 16) {
-            Circle()
-                .foregroundColor(Color.neutral6)
-                .frame(width: 32, height: 32)
-                .overlay {
-                    Image(systemName: "chevron.backward")
-                        .resizable()
-                        .foregroundStyle(Color.neutral2)
-                        .frame(width: 7, height: 12)
-                        .font(.headline)
-                }
-                .onTapGesture { onBack() }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("New collectible", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 12))
-                    .foregroundColor(.neutral1)
-                HStack(spacing: 8) {
-                    Image("Check", bundle: .module)
-                        .resizable()
-                        .frame(width: 24, height: 24)
-                    Text("Auto saved", bundle: .module)
-                        .font(Font(FontName.poppinsBold, size: 12))
-                        .foregroundColor(.neutral4)
-                }
-            }
-            Spacer()
-            Button(action: onNext) {
-                Text("Next", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 12))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(Color.primary1)
-                    .cornerRadius(90)
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.top, 56)
-        .padding(.bottom, 20)
-    }
-}
-
 struct ItemDetailsHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text("2")
-                    .font(Font(FontName.poppinsBold, size: 12))
-                    .foregroundColor(.white)
+                    .font(Font(.poppinsBold, size: 12))
+                    .foregroundStyle(.white)
                     .frame(width: 24, height: 24)
                     .background(Color.neutral2)
                     .clipShape(Circle())
-                
+
                 Text("Item details", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 16))
-                    .foregroundColor(.neutral2)
+                    .font(Font(.poppinsBold, size: 16))
+                    .foregroundStyle(Color.neutral2)
                     .lineLimit(1)
             }
             Text("Describe your item", bundle: .module)
-                .font(Font(FontName.poppinsRegular, size: 12))
-                .foregroundColor(.neutral4)
+                .font(Font(.poppinsRegular, size: 12))
+                .foregroundStyle(Color.neutral4)
                 .padding(.leading, 32)
         }
     }
@@ -168,16 +112,16 @@ struct LabelFieldSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("LABEL", bundle: .module)
-                .font(Font(FontName.poppinsBold, size: 12))
-                .foregroundColor(.neutral5)
-            
-            TextField("e. g. \"Redeemable Bitcoin Card with...", text: $text)
+                .font(Font(.poppinsBold, size: 12))
+                .foregroundStyle(Color.neutral5)
+
+            TextField(text: $text) { Text("For example, Redeemable Bitcoin Card", bundle: .module) }
                 .focused($focusedField, equals: .label)
-                .font(Font(FontName.poppinsRegular, size: 14))
-                .foregroundColor(.neutral4)
+                .font(Font(.poppinsRegular, size: 14))
+                .foregroundStyle(Color.neutral4)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(Color.white)
+                .background(Color.neutral8)
                 .cornerRadius(12)
         }
     }
@@ -190,23 +134,24 @@ struct DescriptionFieldSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("DESCRIPTION", bundle: .module)
-                .font(Font(FontName.poppinsBold, size: 12))
-                .foregroundColor(.neutral5)
-            
-            TextField("e. g. “After purchasing you will able...", text: $text, axis: .vertical)
+                .font(Font(.poppinsBold, size: 12))
+                .foregroundStyle(Color.neutral5)
+
+            TextField(text: $text, axis: .vertical) { Text("Describe what makes this item unique", bundle: .module) }
                 .focused($focusedField, equals: .description)
-                .font(Font(FontName.poppinsRegular, size: 14))
-                .foregroundColor(.neutral4)
+                .font(Font(.poppinsRegular, size: 14))
+                .foregroundStyle(Color.neutral4)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .frame(height: 96, alignment: .topLeading)
-                .background(Color.white)
+                .background(Color.neutral8)
                 .cornerRadius(12)
         }
     }
 }
 
 struct PriceTypeSelector: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isFixedPrice: Bool
     let onFixedPrice: () -> Void
     let onLiveAuction: () -> Void
@@ -215,111 +160,120 @@ struct PriceTypeSelector: View {
         HStack(spacing: 12) {
             Button(action: onFixedPrice) {
                 Text("Fixed price", bundle: .module)
-                    .font(Font(FontName.dmSansBold, size: 14))
-                    .foregroundColor(isFixedPrice ? .white : .neutral2)
+                    .font(Font(.dmSansBold, size: 14))
+                    .foregroundStyle(isFixedPrice ? Color.neutral8 : .neutral2)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(isFixedPrice ? Color.neutral2 : Color.neutral6)
                     .cornerRadius(90)
             }
-            
+            .accessibilityAddTraits(isFixedPrice ? .isSelected : [])
+
             Button(action: onLiveAuction) {
                 Text("Live auction", bundle: .module)
-                    .font(Font(FontName.dmSansBold, size: 14))
-                    .foregroundColor(!isFixedPrice ? .white : .neutral2)
+                    .font(Font(.dmSansBold, size: 14))
+                    .foregroundStyle(!isFixedPrice ? Color.neutral8 : .neutral2)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(!isFixedPrice ? Color.neutral2 : Color.neutral6)
                     .cornerRadius(90)
             }
+            .accessibilityAddTraits(isFixedPrice ? [] : .isSelected)
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isFixedPrice)
     }
 }
 
 struct PricingGridSection: View {
+    let isFixedPrice: Bool
     @Binding var price: String
-    let currency: String
-    let royalties: String
-    let onCurrencyChange: (String) -> Void
-    let onRoyaltiesChange: (String) -> Void
+    @Binding var currency: String
+    @Binding var royalties: String
     @FocusState.Binding var focusedField: ItemDetailsView.Field?
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("FIXED PRICE", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 12))
-                    .foregroundColor(.neutral5)
-                
+                Text(isFixedPrice ? "FIXED PRICE" : "STARTING PRICE", bundle: .module)
+                    .font(Font(.poppinsBold, size: 12))
+                    .foregroundStyle(Color.neutral5)
+
                 HStack {
                     TextField("1", text: $price)
+                        .accessibilityLabel(Text(isFixedPrice ? "FIXED PRICE" : "STARTING PRICE", bundle: .module))
                         .focused($focusedField, equals: .price)
-                        .font(Font(FontName.poppinsBold, size: 14))
-                        .foregroundColor(.neutral2)
+                        .font(Font(.poppinsBold, size: 14))
+                        .foregroundStyle(Color.neutral2)
                         #if canImport(UIKit)
                         .keyboardType(.decimalPad)
                         #endif
                         .layoutPriority(0)
-                    
+
                     Menu {
-                        Button(action: { onCurrencyChange("ETH") }) { Text("Ethereum") }
-                        Button(action: { onCurrencyChange("BTC") }) { Text("Bitcoin") }
-                        Button(action: { onCurrencyChange("LTC") }) { Text("Litecoin") }
-                        Button(action: { onCurrencyChange("SOL") }) { Text("Solana") }
-                        Button(action: { onCurrencyChange("USDC") }) { Text("USDC") }
-                        Button(action: { onCurrencyChange("USDT") }) { Text("Tether") }
+                        Button(action: { currency = "ETH" }) { Text("Ethereum") }
+                        Button(action: { currency = "BTC" }) { Text("Bitcoin") }
+                        Button(action: { currency = "LTC" }) { Text("Litecoin") }
+                        Button(action: { currency = "SOL" }) { Text("Solana") }
+                        Button(action: { currency = "USDC" }) { Text("USDC") }
+                        Button(action: { currency = "USDT" }) { Text("Tether") }
                     } label: {
                         HStack(spacing: 4) {
-                            Image("ETH", bundle: .module)
-                                .resizable()
-                                .frame(width: 14, height: 14)
-                                .foregroundColor(.primary4)
-                            
+                            if currency == "ETH" {
+                                Image("ETH", bundle: .module)
+                                    .resizable()
+                                    .frame(width: 14, height: 14)
+                                    .foregroundStyle(Color.primary4)
+                            }
+
                             Text(currency)
-                                .font(Font(FontName.poppinsBold, size: 14))
-                                .foregroundColor(.primary4)
+                                .font(Font(.poppinsBold, size: 14))
+                                .foregroundStyle(Color.primary4)
                                 .fixedSize()
                             Image(systemName: "chevron.down")
-                                .foregroundColor(.primary4)
+                                .foregroundStyle(Color.primary4)
                                 .font(.system(size: 10))
                         }
                     }
+                    .accessibilityLabel(Text("Currency", bundle: .module))
+                    .accessibilityValue(Text(verbatim: currency))
                     .layoutPriority(1)
                 }
                 .padding(.vertical, 12)
                 .padding(.leading, 16)
                 .padding(.trailing, 12)
-                .background(Color.white)
+                .background(Color.neutral8)
                 .cornerRadius(12)
             }
-            
+
             VStack(alignment: .leading, spacing: 12) {
                 Text("ROYALTIES", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 12))
-                    .foregroundColor(.neutral5)
-                
+                    .font(Font(.poppinsBold, size: 12))
+                    .foregroundStyle(Color.neutral5)
+
                 Menu {
-                    Button("0%", action: { onRoyaltiesChange("0") })
-                    Button("5%", action: { onRoyaltiesChange("5") })
-                    Button("10%", action: { onRoyaltiesChange("10") })
-                    Button("15%", action: { onRoyaltiesChange("15") })
-                    Button("20%", action: { onRoyaltiesChange("20") })
-                    Button("25%", action: { onRoyaltiesChange("25") })
+                    Button("0%", action: { royalties = "0" })
+                    Button("5%", action: { royalties = "5" })
+                    Button("10%", action: { royalties = "10" })
+                    Button("15%", action: { royalties = "15" })
+                    Button("20%", action: { royalties = "20" })
+                    Button("25%", action: { royalties = "25" })
                 } label: {
                     HStack(spacing: 4) {
                         Text("\(royalties)%")
-                            .font(Font(FontName.poppinsBold, size: 14))
-                            .foregroundColor(.neutral2)
+                            .font(Font(.poppinsBold, size: 14))
+                            .foregroundStyle(Color.neutral2)
                         Spacer()
                         Image(systemName: "chevron.down")
-                            .foregroundColor(.neutral2)
+                            .foregroundStyle(Color.neutral2)
                             .font(.system(size: 10))
                     }
                 }
+                .accessibilityLabel(Text("ROYALTIES", bundle: .module))
+                .accessibilityValue(Text("\(royalties)%"))
                 .padding(.vertical, 12)
                 .padding(.leading, 16)
                 .padding(.trailing, 12)
-                .background(Color.white)
+                .background(Color.neutral8)
                 .cornerRadius(12)
             }
         }
@@ -333,13 +287,13 @@ struct TogglesSection: View {
     var body: some View {
         VStack(spacing: 32) {
             ToggleRow(
-                title: String(localized: "Unlock once purchased", bundle: .module),
+                title: "Unlock once purchased",
                 subtitle: "Content will be unlocked after successful transaction",
                 isOn: $isUnlockOncePurchased
             )
 
             ToggleRow(
-                title: String(localized: "Put on sale", bundle: .module),
+                title: "Put on sale",
                 subtitle: "You’ll receive bids on this item",
                 isOn: $isPutOnSale
             )
@@ -348,22 +302,22 @@ struct TogglesSection: View {
 }
 
 fileprivate struct ToggleRow: View {
-    let title: String
-    let subtitle: String
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
     @Binding var isOn: Bool
-    
+
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(Font(FontName.poppinsBold, size: 16))
-                    .foregroundColor(.neutral2)
-                Text(subtitle)
-                    .font(Font(FontName.poppinsRegular, size: 12))
-                    .foregroundColor(.neutral4)
+                Text(title, bundle: .module)
+                    .font(Font(.poppinsBold, size: 16))
+                    .foregroundStyle(Color.neutral2)
+                Text(subtitle, bundle: .module)
+                    .font(Font(.poppinsRegular, size: 12))
+                    .foregroundStyle(Color.neutral4)
             }
             Spacer()
-            Toggle("", isOn: $isOn)
+            Toggle(isOn: $isOn) { Text(title, bundle: .module) }
                 .labelsHidden()
                 .tint(Color.primary1)
         }

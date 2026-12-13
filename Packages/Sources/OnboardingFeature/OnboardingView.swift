@@ -1,199 +1,154 @@
-import SwiftUI
-import SharedViews
+import AnalyticsClient
 import ComposableArchitecture
-import TCAHelpers
+import SharedViews
 import StyleGuide
+import SwiftUI
 
 @Reducer
 public struct OnboardingFeature: Sendable {
+    @Dependency(\.analyticsClient.sendAnalytics) var sendAnalytics
+
     public init() {}
-    @Shared(.currentStep) public var currentStep
 
     // MARK: - State
     @ObservableState
     public struct State: Equatable, Sendable {
-        public var onboardingStepper: OnboardingStepperFeature.State = .init()
-        public var isGetStartedButtonHidden = true
+        public var onboardingStepper: OnboardingStepperFeature.State
+        public var currentStep: OnboardingStep { onboardingStepper.currentStep }
 
         public init(currentStep: OnboardingStep = .step1) {
-            isGetStartedButtonHidden = !currentStep.isLast
             onboardingStepper = .init(currentStep: currentStep)
         }
     }
 
-    // MARK: - Action
-    @CasePathable
-    public enum Action: TCAFeatureAction {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
-
-    @CasePathable
-    public enum InternalAction {}
-
-    @CasePathable
-    public enum DelegateAction {
-        case onGetStartedButtonPressed
-    }
-
-    @CasePathable
-    public enum ViewAction {
-        case onAppear
-        case onSelectedIndexChange(OnboardingStep)
-        case onSkipButtonPressed
-        case onGetStartedButtonPressed
+    public enum Action: ViewAction, Sendable {
+        case delegate(Delegate)
         case onboardingStepper(OnboardingStepperFeature.Action)
+        case view(View)
+
+        @CasePathable
+        public enum View: Sendable {
+            case getStartedButtonTapped
+            case skipButtonTapped
+            case stepSelected(OnboardingStep)
+        }
+
+        @CasePathable
+        public enum Delegate: Sendable {
+            case finished
+        }
     }
 
-    // MARK: - Reducer
-    public var body: some Reducer<State, Action> {
-        AnalyticsReducer { _, action in
-            switch action {
-            case let .view(viewAction):
-                switch viewAction {
-                case .onSkipButtonPressed:
-                    return .event(name: "onSkipButtonPressed", properties: [:])
-
-                case .onGetStartedButtonPressed:
-                    return .event(name: "onGetStartedButtonPressed", properties: [:])
-
-                default:
-                    return .none
-                }
-
-            default:
-                return .none
-            }
-        }
-
-        NestedAction(\.view) { state, viewAction in
-            switch viewAction {
-            case .onAppear:
-                state.isGetStartedButtonHidden = !currentStep.isLast
-                return .send(.view(.onboardingStepper(.internal(.currentStepChanged(currentStep)))))
-
-            case .onboardingStepper:
-                return .none
-
-            case .onSkipButtonPressed:
-                guard let lastStep = OnboardingStep.allCases.last else { return .none }
-                $currentStep.withLock({ $0 = lastStep })
-                state.isGetStartedButtonHidden = !currentStep.isLast
-                return .send(.view(.onboardingStepper(.internal(.currentStepChanged(currentStep)))))
-
-            case let .onSelectedIndexChange(step):
-                $currentStep.withLock({ $0 = step })
-                state.isGetStartedButtonHidden = !currentStep.isLast
-                return .send(.view(.onboardingStepper(.internal(.currentStepChanged(currentStep)))))
-
-            case .onGetStartedButtonPressed:
-                return .send(.delegate(.onGetStartedButtonPressed))
-            }
-        }
-
-        Scope(state: \.onboardingStepper, action: \.view.onboardingStepper) {
+    public var body: some ReducerOf<Self> {
+        Scope(\.onboardingStepper, action: \.onboardingStepper) {
             OnboardingStepperFeature()
         }
+        Reduce { state, action in
+            switch action {
+            case .view(.skipButtonTapped):
+                state.onboardingStepper.currentStep = .step4
+                return .run { _ in sendAnalytics(.event(name: "onSkipButtonPressed")) }
 
-        Reduce { state, _ in
-            state.isGetStartedButtonHidden = !currentStep.isLast
-            return .none
+            case let .view(.stepSelected(step)):
+                state.onboardingStepper.currentStep = step
+                return .none
+
+            case .view(.getStartedButtonTapped):
+                guard state.currentStep.isLast else { return .none }
+                return .run { send in
+                    sendAnalytics(.event(name: "onGetStartedButtonPressed"))
+                    await send(.delegate(.finished))
+                }
+
+            case .onboardingStepper, .delegate:
+                return .none
+            }
         }
     }
 }
 
+@ViewAction(for: OnboardingFeature.self)
 public struct OnboardingView: View {
-    // MARK: - Properties
-    let store: StoreOf<OnboardingFeature>
-    @Shared(.currentStep) var currentStep
+    @Bindable public var store: StoreOf<OnboardingFeature>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
     @ScaledMetric(relativeTo: .headline) private var buttonFontSize = 16
 
-    // MARK: - Initialization
-    public init(
-        store: StoreOf<OnboardingFeature> = .init(initialState: .init()) {
-            OnboardingFeature()
-        }
-    ) {
+    public init(store: StoreOf<OnboardingFeature>) {
         self.store = store
     }
 
-    // MARK: - Body
     public var body: some View {
-        ZStack(alignment: .center) {
-            BackgroundLinearGradient(
-                colors: currentStep.value().gradientColors
-            )
-            .ignoresSafeArea()
+        ZStack {
+            BackgroundLinearGradient(colors: store.currentStep.content.gradientColors)
+                .ignoresSafeArea()
+
+            if needsScrolling {
+                ScrollView { content }
+            } else {
+                content
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: store.currentStep)
+    }
+
+    private var needsScrolling: Bool {
+        #if os(iOS)
+        textSize.isAccessibilitySize || verticalSizeClass == .compact
+        #else
+        textSize.isAccessibilitySize
+        #endif
+    }
+
+    private var content: some View {
+        let page = store.currentStep.content
+        return VStack {
+            HStack {
+                SkipButton { send(.skipButtonTapped) }
+                Spacer()
+                OnboardingBarStepper(currentStep: $store.currentStep.sending(\.view.stepSelected))
+            }
 
             VStack {
-                HStack {
-                    SkipButton(action: {
-                        store.send(.view(.onSkipButtonPressed))
-                    })
+                Image(page.imageName)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+                OnboardingLabels(title: page.title, subtitle: page.subtitle)
+            }
+            .id(store.currentStep)
+            .transition(contentTransition)
 
-                    Spacer()
+            Spacer().frame(height: 75)
 
-                    OnboardingBarStepper(
-                        numberOfSteps: OnboardingStep.allCases.count,
-                        currentStep: .init(
-                            get: { currentStep },
-                            set: { store.send(.view(.onSelectedIndexChange($0))) }
-                        )
+            Group {
+                if store.currentStep.isLast {
+                    Button {
+                        send(.getStartedButtonTapped)
+                    } label: {
+                        Text("Get started now", bundle: .module)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
+                            .padding(.vertical, 16)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .font(Font(.dmSansBold, size: buttonFontSize))
+                    .tint(Color.primary1)
+                    .clipShape(Capsule())
+                } else {
+                    OnboardingStepper(
+                        store: store.scope(\.onboardingStepper, action: \.onboardingStepper)
                     )
                 }
-                .frame(maxWidth: .infinity)
-
-                BackgroundImage(
-                    imageName: currentStep.value().imageName
-                )
-
-                OnboardingLabels(
-                    title: currentStep.value().title,
-                    subtitle: currentStep.value().subtitle
-                )
-
-                Spacer()
-                    .frame(height: 75)
-
-                Group {
-                    if !currentStep.isLast {
-                        OnboardingStepper(
-                            store: self.store.scope(
-                                state: \.onboardingStepper,
-                                action: \.view.onboardingStepper
-                            )
-                        )
-                    }
-                    else {
-                        Button(
-                            action: {
-                                store.send(.view(.onGetStartedButtonPressed))
-                            },
-                            label: {
-                                Text("Get started now", bundle: .module)
-                                    .padding(.horizontal, 32)
-                                    .padding(.vertical, 16)
-                            }
-                        )
-                        .buttonStyle(.borderedProminent)
-                        .font(Font(FontName.dmSansBold, size: buttonFontSize))
-                        .tint(Color.primary1)
-                        .clipShape(Capsule())
-                    }
-                }
-                .padding(.bottom, 40)
             }
-            .padding([.horizontal, .top])
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(reduceMotion ? nil : .easeIn, value: currentStep)
-            .transition(contentTransition)
+            .padding(.bottom, 40)
         }
-        .transition(.opacity.animation(reduceMotion ? nil : .easeInOut))
-        .task {
-            store.send(.view(.onAppear))
-        }
+        .padding([.horizontal, .top])
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var contentTransition: AnyTransition {
@@ -209,33 +164,20 @@ public struct OnboardingView: View {
     }
 }
 
-// MARK: - Subviews
-struct BackgroundImage: View {
-    let imageName: ImageResource
-
-    var body: some View {
-        Image(imageName)
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .accessibilityHidden(true)
-    }
-}
-
-struct OnboardingLabels: View {
-    let title: String
-    let subtitle: String
+private struct OnboardingLabels: View {
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
     @ScaledMetric(relativeTo: .largeTitle) private var titleFontSize = 40
     @ScaledMetric(relativeTo: .body) private var subtitleFontSize = 14
 
     var body: some View {
         VStack(spacing: 12) {
-            Text(LocalizedStringKey(title), bundle: .module)
-                .font(Font(FontName.dmSansBold, size: titleFontSize))
+            Text(title, bundle: .module)
+                .font(Font(.dmSansBold, size: titleFontSize))
                 .foregroundStyle(Color.neutral2)
 
-            Text(LocalizedStringKey(subtitle), bundle: .module)
-                .font(Font(FontName.poppinsRegular, size: subtitleFontSize))
+            Text(subtitle, bundle: .module)
+                .font(Font(.poppinsRegular, size: subtitleFontSize))
                 .foregroundStyle(Color.neutral2)
         }
         .multilineTextAlignment(.center)
@@ -245,5 +187,5 @@ struct OnboardingLabels: View {
 
 // MARK: - Preview
 #Preview {
-    OnboardingView()
+    OnboardingView(store: Store(initialState: .init()) { OnboardingFeature() })
 }

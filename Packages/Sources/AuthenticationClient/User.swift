@@ -1,19 +1,19 @@
-//
-//  User.swift
-//  Main
-//
-//  Created by Hilal Hakkani on 15/12/2024.
-//
-
 import ComposableArchitecture
 import SharedModels
-import Dependencies
-import Keychain
+import SQLiteData
 
-
-extension SharedKey where Self == SharedKeychainKey<User?> {
-  public static var user: Self {
-      .keychain(.user)
-  }
+public extension SharedKey where Self == DatabaseKey<User?> {
+    static var user: Self {
+        Self { db in
+            try UserSession.where(\.isSignedIn).fetchOne(db)?.profile
+        } persist: { db, user in
+            if let user {
+                try UserSession.upsert {
+                    UserSession(profile: user, isSignedIn: true)
+                }.execute(db)
+            } else {
+                try UserSession.update { $0.isSignedIn = false }.execute(db)
+            }
+        }
+    }
 }
-

@@ -1,81 +1,36 @@
 import ComposableArchitecture
 import StyleGuide
-import TCAHelpers
 import SwiftUI
 
 @Reducer
 public struct OnboardingStepperFeature: Sendable {
-    @Shared(.currentStep) var currentStep: OnboardingStep = .step1
     public init() {}
 
     @ObservableState
     public struct State: Equatable, Sendable {
-        public var backwardButtonDisabled = true
-        public var forwardButtonDisabled = false
+        public var currentStep: OnboardingStep
+        public var backwardButtonDisabled: Bool { currentStep.isFirst }
+        public var forwardButtonDisabled: Bool { currentStep.isLast }
 
         public init(currentStep: OnboardingStep = .step1) {
-            updateButtonAvailability(currentStep: currentStep)
-        }
-
-        mutating func updateButtonAvailability(currentStep: OnboardingStep) {
-            backwardButtonDisabled = currentStep.isFirst
-            forwardButtonDisabled = currentStep.isLast
+            self.currentStep = currentStep
         }
     }
 
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
+    public enum Action: Sendable {
+        case backButtonTapped
+        case nextButtonTapped
     }
 
-    @CasePathable
-    public enum InternalAction: Sendable {
-        case currentStepChanged(OnboardingStep)
-    }
-
-    @CasePathable
-    public enum DelegateAction: Sendable {}
-
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case onAppear
-        case onBackwardButtonPress
-        case onForwardButtonPress
-    }
-
-    public var body: some Reducer<State, Action> {
+    public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case let .view(viewAction):
-                switch viewAction {
-                case .onForwardButtonPress:
-                    if !currentStep.isLast {
-                        $currentStep.withLock({ $0.next() })
-                    }
-                    state.updateButtonAvailability(currentStep: currentStep)
-                    return .none
-
-                case .onBackwardButtonPress:
-                    if !currentStep.isFirst {
-                        $currentStep.withLock({ $0.previous() })
-                    }
-                    state.updateButtonAvailability(currentStep: currentStep)
-                    return .none
-
-                case .onAppear:
-                    state.updateButtonAvailability(currentStep: currentStep)
-                    return .none
-                }
-
-            case .delegate:
-                return .none
-
-            case let .internal(.currentStepChanged(step)):
-                state.updateButtonAvailability(currentStep: step)
-                return .none
+            case .nextButtonTapped:
+                state.currentStep.next()
+            case .backButtonTapped:
+                state.currentStep.previous()
             }
+            return .none
         }
     }
 }
@@ -83,14 +38,10 @@ public struct OnboardingStepperFeature: Sendable {
 struct OnboardingStepper: View {
     let store: StoreOf<OnboardingStepperFeature>
 
-    init(store: StoreOf<OnboardingStepperFeature>) {
-        self.store = store
-    }
-
     var body: some View {
         HStack {
             Button {
-                store.send(.view(.onBackwardButtonPress))
+                store.send(.backButtonTapped)
             } label: {
                 Label {
                     Text("Previous onboarding page", bundle: .module)
@@ -99,17 +50,13 @@ struct OnboardingStepper: View {
                 }
             }
             .labelStyle(.iconOnly)
-            .frame(maxWidth: .infinity)
             .disabled(store.backwardButtonDisabled)
-            .buttonStyle(
-                StepperButtonStyle(isDisabled: store.backwardButtonDisabled)
-            )
 
             Divider()
                 .frame(width: 2, height: 24)
 
             Button {
-                store.send(.view(.onForwardButtonPress))
+                store.send(.nextButtonTapped)
             } label: {
                 Label {
                     Text("Next onboarding page", bundle: .module)
@@ -118,39 +65,26 @@ struct OnboardingStepper: View {
                 }
             }
             .labelStyle(.iconOnly)
-            .frame(maxWidth: .infinity)
             .disabled(store.forwardButtonDisabled)
-            .buttonStyle(
-                StepperButtonStyle(isDisabled: store.forwardButtonDisabled)
-            )
         }
+        .buttonStyle(StepperButtonStyle())
         .frame(width: 154, height: 64)
         .background(Color.neutral8)
         .clipShape(.rect(cornerRadius: 16))
-        .task {
-            store.send(.view(.onAppear))
-        }
     }
 }
 
-#if DEBUG
-    #Preview("Dark") {
-        OnboardingStepper(
-            store: .init(
-                initialState: .init(),
-                reducer: { OnboardingStepperFeature() }
-            )
-        )
-        .preferredColorScheme(.dark)
-    }
+private struct StepperButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
 
-    #Preview("Light") {
-        OnboardingStepper(
-            store: .init(
-                initialState: .init(),
-                reducer: { OnboardingStepperFeature() }
-            )
-        )
-        .preferredColorScheme(.light)
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .foregroundStyle(Color.neutral2.opacity(isEnabled && !configuration.isPressed ? 1 : 0.5))
     }
-#endif
+}
+
+#Preview {
+    OnboardingStepper(store: Store(initialState: .init()) { OnboardingStepperFeature() })
+}

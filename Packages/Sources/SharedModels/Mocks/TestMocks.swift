@@ -5,6 +5,7 @@
 //  Created by Hilal Hakkani on 17/04/2026.
 //
 
+import Dependencies
 import Foundation
 
 // MARK: - NFT Mocks
@@ -13,7 +14,7 @@ extension NFT {
     public static let mockImage = NFT(
         isNew: true,
         isVideo: false,
-        imageURL: "app://placeholder",
+        imageURL: "app://art/Collection1",
         videoURL: "",
         isLiked: true
     )
@@ -21,7 +22,7 @@ extension NFT {
     public static let mockVideo = NFT(
         isNew: false,
         isVideo: true,
-        imageURL: "app://placeholder",
+        imageURL: "app://art/Collection5",
         videoURL: "",
         isLiked: false
     )
@@ -31,20 +32,20 @@ extension NFT {
 
 extension NFTItem {
     public static let mock1 = NFTItem(
-        image: "Image 1",
+        image: "app://art/Collection1",
         name: "Cosmic Voyager #1",
         creator: "Artist Alpha",
-        creatorImage: "app://creator-1",
+        creatorImage: "app://art/Collection3",
         price: "2.5",
         cryptoPrice: "2.5 ETH",
         videoURL: ""
     )
 
     public static let mock2 = NFTItem(
-        image: "Image 2",
+        image: "app://art/Collection4",
         name: "Digital Sunset #42",
         creator: "Creator Beta",
-        creatorImage: "app://creator-2",
+        creatorImage: "app://art/Collection4",
         price: "1.0",
         cryptoPrice: "1.0 ETH",
         videoURL: "https://example.com/video.mp4"
@@ -55,14 +56,14 @@ extension NFTItem {
 
 extension Creator {
     public static let mock1 = Creator(
-        image: "app://creator-1",
+        image: "app://art/Collection3",
         name: "Artist Alpha",
         price: "2.5 ETH",
         isFollowing: true
     )
 
     public static let mock2 = Creator(
-        image: "app://creator-2",
+        image: "app://art/Collection4",
         name: "Creator Beta",
         price: "1.0 ETH",
         isFollowing: false
@@ -76,21 +77,21 @@ extension AboutMeItem {
         title: "Items",
         count: "24",
         iconName: "doc",
-        id: UUID()
+        id: UUID(1_001)
     )
 
     public static let mockCollection = AboutMeItem(
         title: "Collection",
         count: "24",
         iconName: "magazine",
-        id: UUID()
+        id: UUID(1_002)
     )
 
     public static let mockFollowers = AboutMeItem(
         title: "Followers",
         count: "24",
         iconName: "person",
-        id: UUID()
+        id: UUID(1_003)
     )
 }
 
@@ -99,13 +100,15 @@ extension AboutMeItem {
 extension Notification {
     public static let mock1 = Notification(
         senderName: "KidEight",
-        senderImageURLString: "app://placeholder",
-        date: "9 Jul 2021, 11:34 PM"
+        senderImageURLString: "app://art/Collection5",
+        date: "9 Jul 2021, 11:34 PM",
+        id: UUID(1_004)
     )
 
     public static let mock2 = Notification(
         senderName: "Rotation",
-        senderImageURLString: "app://placeholder",
-        date: "19 Jul 2020, 11:34 PM"
+        senderImageURLString: "app://art/Collection5",
+        date: "19 Jul 2020, 11:34 PM",
+        id: UUID(1_005)
     )
 }

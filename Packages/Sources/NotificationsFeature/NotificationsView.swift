@@ -1,5 +1,5 @@
 //
-//  SwiftUIView.swift
+//  NotificationsView.swift
 //  
 //
 //  Created by Hilal Hakkani on 01/09/2024.
@@ -7,26 +7,23 @@
 
 import SwiftUI
 import APIClient
-import Dependencies
-import Keychain
-import AuthenticationClient
 import ComposableArchitecture
 import SharedModels
-import TCAHelpers
 import StyleGuide
 import SharedViews
 
 @Reducer
-public struct NotificationFeature {
+public struct NotificationFeature: Sendable {
 
     public enum ItemsState: Equatable, Sendable {
         case empty
+        case failed
         case loaded
         case loading
     }
 
     @Dependency(\.apiClient.profile) var profileAPI
-    @Shared(.user) var user
+    private enum CancelID { case load }
 
     // MARK: - Initialization
     public init() {}
@@ -34,85 +31,99 @@ public struct NotificationFeature {
     // MARK: - State
     @ObservableState
     public struct State: Equatable, Sendable {
-        public var itemsState: ItemsState = .loading
-        public var notifications: IdentifiedArrayOf<SharedModels.Notification> = .init()
-        public init() {}
+        @Presents var alert: AlertState<Never>?
+        @Shared(.creatorFollowOverrides) public var followOverrides
+        public var itemsState: ItemsState
+        public var notifications: IdentifiedArrayOf<SharedModels.Notification>
 
-        public init(itemsState: ItemsState, notifications: [SharedModels.Notification]) {
+        public func isFollowing(_ notification: SharedModels.Notification) -> Bool {
+            followOverrides[notification.creatorID] ?? notification.initiallyFollowing ?? false
+        }
+
+        public init(itemsState: ItemsState = .loading, notifications: [SharedModels.Notification] = []) {
             self.itemsState = itemsState
-            self.notifications  = .init(uniqueElements: notifications)
+            self.notifications = .init(notifications, uniquingIDsWith: { first, _ in first })
+        }
+    }
+
+    public enum Action: ViewAction, Sendable {
+        case alert(PresentationAction<Never>)
+        case delegate(Delegate)
+        case notificationsResponse(Result<[SharedModels.Notification], any Error>)
+        case view(View)
+
+        @CasePathable
+        public enum View: Sendable {
+            case followButtonTapped(SharedModels.Notification.ID)
+            case homeButtonTapped
+            case retryButtonTapped
+            case task
         }
 
+        @CasePathable
+        public enum Delegate: Sendable {
+            case goHome
+        }
     }
 
-    // MARK: - Action
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
-
-    //MARK: Internal Actions
-    @CasePathable
-    public enum InternalAction: Sendable {
-        case onGetNotifications(Result<[SharedModels.Notification], Error>)
-    }
-
-    //MARK: Delegate Actions
-    @CasePathable
-    public enum DelegateAction: Sendable {}
-
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case onAppear
-    }
-
-    // MARK: - Reducer
     public var body: some ReducerOf<Self> {
-
-        //MARK: Internal Action Handler
-        NestedAction(\.internal) { state, action in
+        Reduce { state, action in
             switch action {
-                case .onGetNotifications(.success(let nfts)):
-                    state.itemsState = nfts.isEmpty ? .empty : .loaded
-                    state.notifications = .init(uniqueElements: nfts)
-                    return .none
+            case let .notificationsResponse(.success(notifications)):
+                state.itemsState = notifications.isEmpty ? .empty : .loaded
+                state.notifications = .init(notifications, uniquingIDsWith: { first, _ in first })
+                return .none
 
-                case .onGetNotifications(.failure):
-                    state.itemsState = .empty
-                    return .none
+            case .notificationsResponse(.failure):
+                state.itemsState = .failed
+                return .none
+
+            case .view(.homeButtonTapped):
+                return .send(.delegate(.goHome))
+
+            case let .view(.followButtonTapped(id)):
+                guard state.alert == nil, let notification = state.notifications[id: id] else { return .none }
+                let creatorID = notification.creatorID
+                let previous = state.$followOverrides.withLock { overrides in
+                    let isFollowing = overrides[creatorID] ?? notification.initiallyFollowing ?? false
+                    return overrides.updateValue(!isFollowing, forKey: creatorID)
+                }
+                if state.$followOverrides.saveError != nil {
+                    state.$followOverrides.withLock { $0[creatorID] = previous }
+                    state.alert = .followSaveFailed
+                }
+                return .none
+
+            case .view(.task) where state.itemsState != .loading:
+                return .none
+
+            case .view(.task), .view(.retryButtonTapped):
+                state.itemsState = .loading
+                return .run { [profileAPI] send in
+                    await send(.notificationsResponse(Result { try await profileAPI.getNotifications() }))
+                }
+                .cancellable(id: CancelID.load, cancelInFlight: true)
+
+            case .alert, .delegate:
+                return .none
             }
         }
-
-        //MARK: View Action Handler
-        NestedAction(\.view) { state, action in
-            switch action {
-                case .onAppear:
-                    return .run { [profileAPI]send in
-                        await send(
-                            .internal(
-                                .onGetNotifications(
-                                    .init(catching: {
-                                        try await profileAPI.getNotifications()
-                                    })
-                                )
-                            )
-                        )
-                    }
-            }
-        }
-
+        .ifLet(\.$alert, action: \.alert)
     }
-
-
 }
 
-// MARK: - NotificationsView
+extension AlertState where Action == Never {
+    static var followSaveFailed: Self {
+        Self { TextState("Couldn’t save follow status. Try again.", bundle: .module) }
+    }
+}
+
+@ViewAction(for: NotificationFeature.self)
 public struct NotificationsView: View {
 
     // MARK: - Properties
-    @Bindable var store: StoreOf<NotificationFeature>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Bindable public var store: StoreOf<NotificationFeature>
 
     // MARK: - Initialization
     public init(store: StoreOf<NotificationFeature>) {
@@ -121,49 +132,54 @@ public struct NotificationsView: View {
 
     // MARK: - Body
     public var body: some View {
-            VStack(alignment: .leading) {
-                Text("Notifications", bundle: .module)
-                    .foregroundStyle(Color.neutral2)
-                    .font(.custom(FontName.poppinsBold.rawValue, size: 24))
-                    .padding(.horizontal, 16)
-                Group {
-                    switch store.itemsState {
-                        case .loading:
-                            ProgressView()
-                        case .loaded:
-                            notificationsList
-                        case .empty:
-                            emptyView
+        VStack(alignment: .leading) {
+            Text("Notifications", bundle: .module)
+                .foregroundStyle(Color.neutral2)
+                .font(Font(.poppinsBold, size: 24))
+                .padding(.horizontal, 16)
+            Group {
+                switch store.itemsState {
+                case .loading:
+                    ProgressView()
+                case .loaded:
+                    notificationsList
+                case .empty:
+                    emptyView
+                case .failed:
+                    VStack {
+                        Text("Could not load notifications", bundle: .module)
+                        Button { send(.retryButtonTapped) } label: {
+                            Text("Retry", bundle: .module)
+                        }
                     }
                 }
-                .transition(.opacity.animation(.easeInOut))
-                .frame(maxWidth: .infinity ,maxHeight: .infinity)
-
-            .task {
-                store.send(.view(.onAppear))
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(reduceMotion ? nil : .easeInOut, value: store.itemsState)
         }
+        .alert($store.scope(\.$alert, action: \.alert))
+        .task { await send(.task).finish() }
     }
 
     // MARK: - View Components
-    var emptyView: some View {
+    private var emptyView: some View {
         VStack {
             Image("EmptyNotifications", bundle: .module)
             Text("No recents", bundle: .module)
                 .foregroundStyle(Color.neutral2)
-                .font(.custom(FontName.dmSansBold.rawValue, size: 40))
-            Button(action: {}, label: {
+                .font(Font(.dmSansBold, size: 40))
+            Button { send(.homeButtonTapped) } label: {
                 Text("Get Home", bundle: .module)
-            })
+            }
             .buttonStyle(.borderedProminent)
             .foregroundStyle(Color.neutral8)
-            .font(.custom(FontName.dmSansBold.rawValue, size: 16))
+            .font(Font(.dmSansBold, size: 16))
             .tint(Color.neutral1)
             .clipShape(.capsule)
         }
     }
 
-    var notificationsList: some View {
+    private var notificationsList: some View {
         ScrollView {
             LazyVStack(spacing: 20) {
                 ForEach(store.notifications) { notification in
@@ -172,34 +188,42 @@ public struct NotificationsView: View {
                             .foregroundStyle(Color.primary1)
                             .frame(width: 8, height: 8)
 
-                        SharedViews.RemoteImageView(url: .init(string: notification.senderImageURLString)!)
-                            .clipShape(.circle)
-                            .frame(width: 42, height: 42)
+                        Group {
+                            if let url = URL(string: notification.senderImageURLString) {
+                                RemoteImageView(url: url)
+                            } else {
+                                Image(systemName: "person.crop.circle")
+                            }
+                        }
+                        .clipShape(.circle)
+                        .frame(width: 42, height: 42)
 
                         VStack(alignment: .leading) {
                             HStack {
                                 Text(notification.senderName)
                                     .foregroundStyle(Color.neutral2)
-                                    .font(.custom(FontName.poppinsBold.rawValue, size: 14))
+                                    .font(Font(.poppinsBold, size: 14))
                                     .lineLimit(1)
                                 Text("followed you", bundle: .module)
                                     .foregroundStyle(Color.neutral4)
-                                    .font(.custom(FontName.poppinsBold.rawValue, size: 14))
+                                    .font(Font(.poppinsBold, size: 14))
                                     .layoutPriority(1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                             Text(notification.date)
                                 .foregroundStyle(Color.neutral4)
-                                .font(.custom(FontName.poppinsRegular.rawValue, size: 12))
+                                .font(Font(.poppinsRegular, size: 12))
                         }
-                        Button(action: {}, label: {
-                            Text("Follow", bundle: .module)
+                        Button {
+                            send(.followButtonTapped(notification.id), animation: reduceMotion ? nil : .default)
+                        } label: {
+                            Text(store.state.isFollowing(notification) ? "Unfollow" : "Follow", bundle: .module)
                                 .padding(.vertical, 8)
                                 .padding(.horizontal, 16)
-                        })
+                        }
                         .foregroundStyle(Color.neutral2)
-                        .font(.custom(FontName.dmSansBold.rawValue, size: 12))
+                        .font(Font(.dmSansBold, size: 12))
                         .tint(.clear)
                         .overlay(
                             RoundedRectangle(cornerRadius: 90, style: .circular)
@@ -217,7 +241,8 @@ public struct NotificationsView: View {
 }
 
 // MARK: - Preview
-#Preview {
+@available(iOS 18, macOS 15, *)
+#Preview(traits: .dependencies { try $0.bootstrapDatabase() }) {
     NotificationsView(
         store: .init(initialState: .init(), reducer: { NotificationFeature() })
     )

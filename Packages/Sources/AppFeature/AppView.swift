@@ -1,145 +1,109 @@
-import Combine
+import AuthenticationClient
+import ComposableArchitecture
 import ConnectWalletFeature
-import Keychain
 import OnboardingFeature
 import Root
 import SharedModels
 import SwiftUI
-import ComposableArchitecture
-import TCAHelpers
 
 @Reducer
-public struct AppFeature {
-    // MARK: - Properties
-    @Dependency(\.logger) var logger
-    @Shared(.user) var user
-    @Dependency(\.mainQueue) var mainQueue
+public enum AppFeature {
+    case launch(Launch)
+    case onboarding(OnboardingFeature)
+    case connectWallet(ConnectWalletFeature)
+    case root(RootFeature)
 
-    // MARK: - Initialization
-    public init() {}
-
-    // MARK: - State
-    @ObservableState
-    public struct State: Equatable, Sendable {
-        public var appDelegate = AppDelegateFeature.State()
-        @Presents public var destination: Destination.State? = .launchImage
-        public init() {}
-    }
-
-    // MARK: - Action
-    @CasePathable
-    public enum Action: TCAFeatureAction {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-    }
-
-    @CasePathable
-    public enum InternalAction {
-        case appDelegate(AppDelegateFeature.Action)
-        case destination(PresentationAction<Destination.Action>)
-        case userChanged
-    }
-
-    @CasePathable
-    public enum DelegateAction {}
-
-    @CasePathable
-    public enum ViewAction {
-        case onAppear
-    }
-
-    // MARK: - Reducer
-    public var body: some ReducerOf<Self> {
-        Scope(state: \.appDelegate, action: \.internal.appDelegate) {
-            AppDelegateFeature()
-        }
-        .ifLet(\.$destination, action: \.internal.destination)
-
+    public static var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case let .view(viewAction):
-                switch viewAction {
-                case .onAppear:
-                    return .run { [user = $user] send in
-                        for await _ in user.publisher.map({ $0 == nil }).removeDuplicates().values {
-                            await send(.internal(.userChanged))
-                        }
-                    }
-                }
+            case .launch(.task):
+                guard case let .launch(launch) = state else { return .none }
+                state = launch.user == nil ? .onboarding(.init()) : .root(.init())
 
-            case let .internal(internalAction):
-                switch internalAction {
-                case let .destination(.presented(destinationAction)):
-                    switch destinationAction {
-                    case .onboarding(.delegate(.onGetStartedButtonPressed)):
-                        state.destination = .connectWallet(.init())
-                        return .none
-                    default:
-                        return .none
-                    }
+            case .onboarding(.delegate(.finished)):
+                state = .connectWallet(.init())
 
-                case .destination:
-                    return .none
+            case .connectWallet(.delegate(.connected)):
+                state = .root(.init())
 
-                case .appDelegate:
-                    return .none
+            case .root(.delegate(.signedOut)):
+                state = .onboarding(.init())
 
-                case .userChanged:
-                    @Shared(.user) var user
-                    state.destination = user != nil ? .rootView(.init()) : .onboarding(.init())
-                    return .none
-                }
-
-            case .delegate:
-                return .none
+            case .onboarding, .connectWallet, .root:
+                break
             }
+            return .none
         }
+        .ifCaseLet(\.launch, action: \.launch) { Launch() }
+        .ifCaseLet(\.onboarding, action: \.onboarding) { OnboardingFeature() }
+        .ifCaseLet(\.connectWallet, action: \.connectWallet) { ConnectWalletFeature() }
+        .ifCaseLet(\.root, action: \.root) { RootFeature() }
     }
 
     @Reducer
-    public enum Destination {
-        case connectWallet(ConnectWalletFeature)
-        case launchImage
-        case onboarding(OnboardingFeature)
-        case rootView(RootFeature)
+    public struct Launch {
+        @ObservableState
+        public struct State: Equatable, Sendable {
+            @SharedReader(.user) var user: User?
+            public init() {}
+        }
+
+        public enum Action: Sendable { case task }
     }
 }
 
-extension AppFeature.Destination.State: Sendable, Equatable {}
+extension AppFeature.State: Equatable, Sendable {}
+extension AppFeature.Action: Sendable {}
 
-// MARK: - AppView
 public struct AppView: View {
-    // MARK: - Properties
-    @Bindable var store: StoreOf<AppFeature>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let store: StoreOf<AppFeature>
 
-    // MARK: - Initialization
     public init(store: StoreOf<AppFeature>) {
         self.store = store
     }
 
-    // MARK: - Body
     public var body: some View {
-        Group {
-            if let destinationStore = store.scope(
-                state: \.destination,
-                action: \.internal.destination.presented
-            ) {
-                switch destinationStore.case {
-                    case let .onboarding(childStore):
-                        OnboardingView(store: childStore)
-                    case let .connectWallet(childStore):
-                        ConnectWalletView(store: childStore)
-                    case let .rootView(childStore):
-                        RootView(store: childStore)
-                    case .launchImage:
-                        LaunchImageView()
-                }
-            }
+        let screen = store.state.case
+        ZStack {
+            screenContent
+                .id(screen)
+                .transition(.opacity)
         }
-        .transition(.opacity.animation(.easeInOut))
-        .task {
-            store.send(.view(.onAppear))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: screen)
+    }
+
+    @ViewBuilder
+    private var screenContent: some View {
+        switch store.case {
+        case let .launch(store):
+            Image("SplashScreen")
+                .resizable()
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+                .task { await store.send(.task).finish() }
+        case let .onboarding(store):
+            OnboardingView(store: store)
+        case let .connectWallet(store):
+            ConnectWalletView(store: store)
+        case let .root(store):
+            RootView(store: store)
+        }
+    }
+}
+
+public struct StorageUnavailableView: View {
+    public init() {}
+
+    public var body: some View {
+        ContentUnavailableView {
+            Label {
+                Text("Couldn’t open your library", bundle: .module)
+            } icon: {
+                Image(systemName: "externaldrive.badge.exclamationmark")
+            }
+        } description: {
+            Text("Your saved data is still on this device. Reopen the app to try again.", bundle: .module)
         }
     }
 }

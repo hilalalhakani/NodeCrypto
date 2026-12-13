@@ -1,310 +1,348 @@
 import APIClient
-import Dependencies
-import Keychain
-import SharedModels
-import SwiftUI
-import SharedViews
+import AuthenticationClient
 import ComposableArchitecture
-import TCAHelpers
+import SharedModels
+import SharedViews
 import StyleGuide
+import SwiftUI
 
 @Reducer
-public struct ProfileFeatureReducer: Sendable {
-    // MARK: - Properties
-    @Dependency(\.openURL) var openURL
-    @Dependency(\.apiClient.profile) var profileAPI
-    @Shared(.user) var user
-    @Shared(.inMemory("addButtonVisibility")) var addButtonVisibility: Bool = true
+public struct Profile: Sendable {
+    @Dependency(\.apiClient) private var apiClient
+    @Dependency(\.openURL) private var openURL
 
-    // MARK: - Initialization
+    private enum CancelID { case cover, load }
+
     public init() {}
 
-    // MARK: - State
+    public enum Section: String, CaseIterable, Sendable {
+        case onSale = "On sale"
+        case created = "Created"
+        case aboutMe = "About me"
+        case liked = "Liked"
+    }
+
     @ObservableState
     public struct State: Equatable, Sendable {
-        public var nfts: IdentifiedArrayOf<NFT> = []
-        public var likedNfts: IdentifiedArrayOf<NFT> = []
-        public var createdNfts: IdentifiedArrayOf<NFT> = []
+        @Presents public var alert: AlertState<Never>?
+        @Presents public var editProfile: EditProfileFeature.State?
+        @Shared(.user) public var user: User?
         public var aboutMeItems: IdentifiedArrayOf<AboutMeItem> = []
+        public var coverPicker = ImagesPicker.State()
+        public var createdNfts: IdentifiedArrayOf<NFT> = []
         public var isLoading = true
-        public var selectedTitle: String = "On sale"
-        public var titles = ["On sale", "Created", "About me", "Liked"]
-        @Presents var editProfile: EditProfileFeature.State? = nil
+        public var likedNfts: IdentifiedArrayOf<NFT> = []
+        public var loadFailed = false
+        public var nfts: IdentifiedArrayOf<NFT> = []
+        public var refreshID = 0
+        public var selectedSection: Section = .onSale
+
         public init() {}
 
-        public init(
-            nfts: [NFT],
-            aboutMeItems: [AboutMeItem],
-            isLoading: Bool,
-            selectedTitle: String
-        ) {
+        public init(nfts: [NFT], aboutMeItems: [AboutMeItem], isLoading: Bool, selectedSection: Section) {
             self.isLoading = isLoading
-            self.nfts = .init(uniqueElements: nfts)
-            self.aboutMeItems = .init(uniqueElements: aboutMeItems)
-            self.selectedTitle = selectedTitle
+            self.nfts = .init(nfts, uniquingIDsWith: { first, _ in first })
+            self.aboutMeItems = .init(aboutMeItems, uniquingIDsWith: { first, _ in first })
+            self.selectedSection = selectedSection
         }
 
+        func saveUser(_ updated: User?) -> Bool {
+            let previous = user
+            $user.withLock { $0 = updated }
+            guard $user.saveError != nil else { return true }
+            $user.withLock { $0 = previous }
+            return false
+        }
     }
 
-    // MARK: - Action
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
+    public struct Content: Sendable {
+        var saved: [NFT]?
+        var liked: [NFT]?
+        var created: [NFT]?
+        var about: [AboutMeItem]?
     }
 
-    //MARK: Internal Actions
-    @CasePathable
-    public enum InternalAction: Sendable {
-        case onGetNFTResponse(Result<[NFT], Error>)
-        case onGetCreatedNFTResponse(Result<[NFT], Error>)
-        case onGetLikedNFTResponse(Result<[NFT], Error>)
-        case onGetAboutItemsResponse(Result<[AboutMeItem], Error>)
-        case onSelectedTitleChange(String)
+    public enum Action: ViewAction, Sendable {
+        case alert(PresentationAction<Never>)
+        case contentLoaded(Content)
+        case coverPicker(ImagesPicker.Action)
+        case coverSaved(userID: String, Result<String, any Error>)
+        case delegate(Delegate)
+        case editButtonTapped
         case editProfile(PresentationAction<EditProfileFeature.Action>)
-        case dismissEditProfile
+        case listingCreated
+        case view(View)
+
+        @CasePathable
+        public enum View: Sendable {
+            case menuButtonPressed
+            case removeCoverButtonTapped
+            case retryButtonTapped
+            case sectionSelected(Section)
+            case signOutButtonTapped
+            case socialButtonTapped(SocialAccount)
+            case task
+        }
+
+        @CasePathable
+        public enum Delegate: Sendable {
+            case closeMenu
+            case menuButtonPressed
+            case signedOut
+        }
     }
 
-    //MARK: Delegate Actions
-    @CasePathable
-    public enum DelegateAction: Sendable {
-         case menuButtonPressed
-    }
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case onAppear
-        case openURL(SocialAccount)
-        case logout
-        case menuButtonPressed
-        case navigateToEditProfile
-    }
-
-    // MARK: - Reducer
     public var body: some ReducerOf<Self> {
         CombineReducers {
-            // MARK: Internal Action Handler
-            NestedAction(\.internal) { state, action in
+            Scope(\.coverPicker, action: \.coverPicker) { ImagesPicker() }
+
+            Reduce { state, action in
                 switch action {
-                    case .onGetNFTResponse(.success(let nfts)):
-                        state.nfts = .init(uniqueElements: nfts)
-                        state.isLoading = false
-                        return .none
-                        
-                    case .onGetNFTResponse(.failure):
-                        state.isLoading = false
-                        return .none
-                        
-                    case .onGetAboutItemsResponse(.success(let items)):
-                        state.aboutMeItems = .init(uniqueElements: items)
-                        return .none
-                        
-                    case .onGetLikedNFTResponse(.success(let items)):
-                        state.likedNfts = .init(uniqueElements: items)
-                        return .none
-                        
-                    case .onGetCreatedNFTResponse(.success(let items)):
-                        state.createdNfts = .init(uniqueElements: items)
-                        return .none
-                        
-                    case .onGetAboutItemsResponse(.failure):
-                        return .none
-                        
-                    case .onGetLikedNFTResponse(.failure):
-                        return .none
-                        
-                    case .onGetCreatedNFTResponse(.failure):
-                        return .none
-                        
-                    case .onSelectedTitleChange(let newValue):
-                        state.selectedTitle = newValue
-                        return .none
-                        
-                    case .dismissEditProfile:
-                        $addButtonVisibility.withLock { $0 = true}
+                case .view(.task), .view(.retryButtonTapped):
+                    state.isLoading = state.nfts.isEmpty
+                    state.loadFailed = false
+                    return .run { [profile = apiClient.profile] send in
+                        async let saved = try? profile.getSavedNFT()
+                        async let liked = try? profile.getLikedNFT()
+                        async let created = try? profile.getCreatedNFT()
+                        async let about = try? profile.getUserInfo()
+                        let content = await Content(saved: saved, liked: liked, created: created, about: about)
+                        try Task.checkCancellation()
+                        await send(.contentLoaded(content))
+                    }
+                    .cancellable(id: CancelID.load, cancelInFlight: true)
+
+                case let .contentLoaded(content):
+                    state.isLoading = false
+                    state.loadFailed = content.saved == nil || content.liked == nil
+                        || content.created == nil || content.about == nil
+                    if let items = content.saved { state.nfts = .init(items, uniquingIDsWith: { first, _ in first }) }
+                    if let items = content.liked { state.likedNfts = .init(items, uniquingIDsWith: { first, _ in first }) }
+                    if let items = content.created { state.createdNfts = .init(items, uniquingIDsWith: { first, _ in first }) }
+                    if let items = content.about { state.aboutMeItems = .init(items, uniquingIDsWith: { first, _ in first }) }
+                    return .none
+
+                case let .view(.sectionSelected(section)):
+                    state.selectedSection = section
+                    return .none
+
+                case .view(.signOutButtonTapped):
+                    guard state.saveUser(nil) else {
+                        state.alert = .signOutFailed
+                        return .send(.delegate(.closeMenu))
+                    }
+                    return .merge(
+                        .cancel(id: CancelID.cover),
+                        .cancel(id: CancelID.load),
+                        .send(.delegate(.signedOut))
+                    )
+
+                case let .view(.socialButtonTapped(account)):
+                    guard let url = Self.socialURL(account, user: state.user) else { return .none }
+                    return .run { _ in await openURL(url) }
+
+                case .view(.menuButtonPressed):
+                    return .send(.delegate(.menuButtonPressed))
+
+                case .editButtonTapped:
+                    guard let user = state.user, state.editProfile == nil else { return .none }
+                    state.editProfile = .init(user: user)
+                    return .none
+
+                case .listingCreated:
+                    state.selectedSection = .created
+                    state.refreshID += 1
+                    return .none
+
+                case let .editProfile(.presented(.delegate(.saveRequested(user)))):
+                    guard var current = state.user, current.id == user.id else {
                         state.editProfile = nil
                         return .none
-                        
-                    case .editProfile(.presented(.delegate(.didTapBack))):
-                        return .send(.internal(.dismissEditProfile))
-                        
-                    case .editProfile:
-                        return .none
-                }
-            }
+                    }
+                    current.fullName = user.fullName
+                    current.email = user.email
+                    current.profileDescription = user.profileDescription
+                    current.profileImage = user.profileImage
+                    current.twitterHandle = user.twitterHandle
+                    current.instagramHandle = user.instagramHandle
+                    if state.saveUser(current) {
+                        state.editProfile?.isProfileSubmitted = true
+                    } else {
+                        state.editProfile?.isProfileSubmitted = false
+                        state.editProfile?.alert = .profileSaveFailed
+                    }
+                    return .none
 
-            // MARK: View Action Handler
-            NestedAction(\.view) { state, action in
-                switch action {
-                    case .onAppear:
-                        return .run { send in
-                            
-                            await withThrowingTaskGroup(of: Void.self) { group in
-                                group.addTask {
-                                    await send(
-                                        .internal(
-                                            .onGetNFTResponse(
-                                                .init(catching: {
-                                                    try await profileAPI.getSavedNFT()
-                                                })
-                                            )
-                                        )
-                                    )
-                                }
-                                group.addTask {
-                                    await send(
-                                        .internal(
-                                            .onGetAboutItemsResponse(
-                                                .init(catching: {
-                                                    try await profileAPI.getUserInfo()
-                                                })
-                                            )
-                                        )
-                                    )
-                                }
-                                
-                                group.addTask {
-                                    await send(
-                                        .internal(
-                                            .onGetLikedNFTResponse(
-                                                .init(catching: {
-                                                    try await profileAPI.getLikedNFT()
-                                                })
-                                            )
-                                        )
-                                    )
-                                }
-                                
-                                group.addTask {
-                                    await send(
-                                        .internal(
-                                            .onGetCreatedNFTResponse(
-                                                .init(catching: {
-                                                    try await profileAPI.getCreatedNFT()
-                                                })
-                                            )
-                                        )
-                                    )
-                                }
-                            }
+                case let .coverPicker(.delegate(.singlePhotoLoaded(_, data))):
+                    guard let data, !data.isEmpty, let userID = state.user?.id else { return .none }
+                    return .merge(
+                        .send(.delegate(.closeMenu)),
+                        .run { [uploader = apiClient.imageUploader] send in
+                            let result = await Result { try await uploader.uploadImage(data) }
+                            try Task.checkCancellation()
+                            await send(.coverSaved(userID: userID, result))
                         }
-                    case .logout:
-                        $user.withLock({ $0 = nil })
-                        return .none
-                    case .openURL(_):
-                        return .run { send in
-                            if let url = URL(string: "https://google.com") {
-                                await self.openURL(url)
-                            }
-                        }
-                        
-                    case .menuButtonPressed:
-                        return .send(.delegate(.menuButtonPressed))
-                        
-                    case .navigateToEditProfile:
-                        if let user = user {
-                            state.editProfile = .init(user: user)
-                        }
-                        return .none
+                        .cancellable(id: CancelID.cover, cancelInFlight: true)
+                    )
+
+                case let .coverSaved(userID, .success(url)):
+                    guard var user = state.user, user.id == userID else { return .none }
+                    user.coverImage = url
+                    if !state.saveUser(user) { state.alert = .profileSaveFailed }
+                    return .none
+
+                case let .coverSaved(userID, .failure(error)):
+                    guard state.user?.id == userID else { return .none }
+                    state.alert = AlertState {
+                        TextState("Couldn’t save cover", bundle: .module)
+                    } message: {
+                        TextState(verbatim: error.localizedDescription)
+                    }
+                    return .none
+
+                case .view(.removeCoverButtonTapped):
+                    guard !state.coverPicker.isLoading, var user = state.user else { return .none }
+                    user.coverImage = nil
+                    if !state.saveUser(user) { state.alert = .profileSaveFailed }
+                    return .merge(.cancel(id: CancelID.cover), .send(.delegate(.closeMenu)))
+
+                case .editProfile, .coverPicker, .alert, .delegate:
+                    return .none
                 }
             }
         }
-        .ifLet(\.$editProfile, action: \.internal.editProfile) {
-            EditProfileFeature()
+        .ifLet(\.$editProfile, action: \.editProfile) { EditProfileFeature() }
+        .ifLet(\.$alert, action: \.alert)
+    }
+
+    static func socialURL(_ account: SocialAccount, user: User?) -> URL? {
+        let base: String
+        let handle: String?
+        switch account {
+        case .twitter: (base, handle) = ("https://x.com", user?.twitterHandle)
+        case .instagram: (base, handle) = ("https://www.instagram.com", user?.instagramHandle)
+        case .facebook: (base, handle) = ("https://www.facebook.com", nil)
         }
+        guard let url = URL(string: base) else { return nil }
+        guard let handle, !handle.isEmpty else { return url }
+        let name = handle.trimmingCharacters(in: CharacterSet(charactersIn: "@"))
+        guard !name.isEmpty, name != ".", name != "..",
+              name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "." }) else { return url }
+        return url.appendingPathComponent(name)
+    }
+}
+
+extension AlertState {
+    static var profileSaveFailed: Self {
+        Self { TextState("Couldn’t save profile. Try again.", bundle: .module) }
+    }
+}
+
+extension AlertState where Action == Never {
+    static var signOutFailed: Self {
+        Self { TextState("Couldn’t sign out. Try again.", bundle: .module) }
     }
 }
 
 // MARK: - ProfileView
+@ViewAction(for: Profile.self)
 public struct ProfileView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<ProfileFeatureReducer>
-    @Shared(.user) var user
+    @Bindable public var store: StoreOf<Profile>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var user: User? { store.user }
     let gridLayout: [GridItem] = [
         GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)
     ]
 
     // MARK: - Initialization
-    public init(store: StoreOf<ProfileFeatureReducer>) {
+    public init(store: StoreOf<Profile>) {
         self.store = store
     }
 
     // MARK: - Body
     public var body: some View {
-            ZStack {
+        ZStack {
+            if let cover = user?.coverImage, let url = URL(string: cover) {
+                SharedViews.RemoteImageView(url: url)
+                    .ignoresSafeArea()
+            } else {
                 Image("profileBackground", bundle: .module)
                     .resizable()
                     .ignoresSafeArea()
-
-                VStack(spacing: 5) {
-                    profileImageView
-                    profileDetailsView
-                    socialButtonsView
-                    Spacer().frame(height: 24)
-                    selectedView
-                }
-                .padding(.horizontal, 24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-
-                ExpandingMenuButton(
-                    selectedTitle: $store.selectedTitle.sending(\.internal.onSelectedTitleChange),
-                    titles: store.titles
-                )
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .task {
-                store.send(.view(.onAppear))
+
+            VStack(spacing: 5) {
+                profileImageView
+                profileDetailsView
+                socialButtonsView
+                Spacer().frame(height: 24)
+                if store.loadFailed {
+                    Button {
+                        send(.retryButtonTapped)
+                    } label: {
+                        Text("Couldn’t load all items. Retry", bundle: .module)
+                    }
+                }
+                selectedView
             }
-            #if os(iOS)
-                .toolbar {
-                    toolbarContent
-                }
-            #endif
-                .navigationDestination(
-                    item: $store.scope(state: \.editProfile, action: \.internal.editProfile)
-                ) { store in
-                    EditProfileView(store: store)
-                        #if os(iOS)
-                        .toolbar(.hidden, for: .tabBar)
-                        #endif
-                }
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+            ExpandingMenuButton(
+                selection: $store.selectedSection.sending(\.view.sectionSelected),
+                options: Profile.Section.allCases,
+                bundle: .module
+            ) { LocalizedStringKey($0.rawValue) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: store.refreshID) {
+            await send(.task).finish()
+        }
+        .alert($store.scope(state: \.alert, action: \.alert))
+        .toolbar { toolbarContent }
+        .navigationDestination(item: $store.scope(state: \.editProfile, action: \.editProfile)) { store in
+            EditProfileView(store: store)
+                #if os(iOS)
+                .toolbar(.hidden, for: .tabBar)
+                #endif
+        }
     }
 
     // MARK: - View Components
     @ViewBuilder
     private var profileImageView: some View {
-        if let profileImage = user?.profileImage,
-           let url = URL(string: profileImage) {
-            SharedViews.RemoteImageView(url: url)
-                .frame(width: 100, height: 100)
-                .clipShape(.circle)
-                .onTapGesture {
-                    store.send(.view(.logout))
-                }
+        Group {
+            if let profileImage = user?.profileImage, !profileImage.isEmpty, let url = URL(string: profileImage) {
+                SharedViews.RemoteImageView(url: url)
+            } else {
+                Image(systemName: "person.crop.circle.fill")
+                    .resizable()
+                    .foregroundStyle(.secondary)
+            }
         }
+        .frame(width: 100, height: 100)
+        .clipShape(.circle)
     }
 
     @ViewBuilder
     private var profileDetailsView: some View {
-        if let email = user?.email,
-            let fullName = user?.fullName,
-            let description = user?.profileDescription
-        {
+        if let user {
             VStack(spacing: 12) {
-                Text(fullName)
+                Text(user.fullName)
                     .foregroundStyle(Color.neutral2)
-                    .font(.custom(FontName.poppinsBold.rawValue, size: 24))
+                    .font(Font(.poppinsBold, size: 24))
 
                 HStack(spacing: 12) {
-                    Text(email)
+                    Text(user.email)
                         .foregroundStyle(Color.primary1)
-                        .font(.custom(FontName.poppinsRegular.rawValue, size: 14))
+                        .font(Font(.poppinsRegular, size: 14))
 
                     walletAddressView
                 }
 
-                Text(description)
-                    .font(.custom(FontName.poppinsRegular.rawValue, size: 12))
+                Text(user.profileDescription)
+                    .font(Font(.poppinsRegular, size: 12))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Color.neutral4)
                     .padding(.horizontal, 24)
@@ -317,7 +355,7 @@ public struct ProfileView: View {
     private var walletAddressView: some View {
         if let walletAddress = user?.walletAddress {
             Text(walletAddress)
-                .font(.custom(FontName.poppinsRegular.rawValue, size: 14))
+                .font(Font(.poppinsRegular, size: 14))
                 .padding(5)
                 .frame(width: 100)
                 .lineLimit(1)
@@ -333,20 +371,20 @@ public struct ProfileView: View {
     @ViewBuilder
     private var socialButtonsView: some View {
         HStack(spacing: 24) {
-            SocialButton(action: {
-                 store.send(.view(.openURL(.twitter)))
-            }, imageResource: ImageResource(name: "twitter", bundle: .module))
             SocialButton(
-                action: {
-                  store.send(.view(.openURL(.instagram)))
-                },
-                imageResource: ImageResource(name: "instagram", bundle: .module)
+                action: { send(.socialButtonTapped(.twitter)) },
+                imageResource: ImageResource(name: "twitter", bundle: .module),
+                label: "Twitter"
             )
             SocialButton(
-                action: {
-                   store.send(.view(.openURL(.facebook)))
-                },
-                imageResource: ImageResource(name: "facebook", bundle: .module)
+                action: { send(.socialButtonTapped(.instagram)) },
+                imageResource: ImageResource(name: "instagram", bundle: .module),
+                label: "Instagram"
+            )
+            SocialButton(
+                action: { send(.socialButtonTapped(.facebook)) },
+                imageResource: ImageResource(name: "facebook", bundle: .module),
+                label: "Facebook"
             )
         }
     }
@@ -354,61 +392,43 @@ public struct ProfileView: View {
     @ViewBuilder
     private var selectedView: some View {
         Group {
-            switch store.selectedTitle {
-                case "On sale":
-                    onSaleView
-                case "About me":
-                    aboutMeView
-                case "Created":
-                    createdView
-                case "Liked":
-                    likedView
-                default:
-                    EmptyView()
+            switch store.selectedSection {
+            case .onSale:
+                onSaleView
+            case .aboutMe:
+                aboutMeView
+            case .created:
+                nftList(store.createdNfts)
+            case .liked:
+                nftList(store.likedNfts)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.selectedSection)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.isLoading)
     }
 
     @ViewBuilder
-    private var createdView: some View {
+    private func nftList(_ items: IdentifiedArrayOf<NFT>) -> some View {
         ScrollView {
             LazyVStack(spacing: 20) {
-                ForEach(store.createdNfts) { nft in
-                        NFTItemView(nft: nft)
-                    }
+                ForEach(items) { nft in NFTItemView(nft: nft) }
             }
         }
-        .transition(.opacity.animation(.easeInOut))
-    }
-
-    @ViewBuilder
-    private var likedView: some View {
-        ScrollView {
-            LazyVStack(spacing: 20) {
-
-                ForEach(store.likedNfts) { nft in
-                        NFTItemView(nft: nft)
-                    }
-            }
-        }
-        .transition(.opacity.animation(.easeInOut))
+        .transition(.opacity)
     }
 
     @ViewBuilder
     private var aboutMeView: some View {
-        let gridLayout: [GridItem] = [
-            GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8),
-        ]
         let aboutMeColors: [Color] = [.primary4, .primary2, .primary1, .secondary1]
 
         ScrollView {
             LazyVGrid(columns: gridLayout) {
-                ForEach(Array(store.aboutMeItems.enumerated()), id: \.element) {
+                ForEach(Array(store.aboutMeItems.enumerated()), id: \.element.id) {
                     index,
                     aboutMeItem in
                     AboutMeItemView(
-                        color: aboutMeColors[safe: index] ?? .primary1,
+                        color: aboutMeColors[index % aboutMeColors.count],
                         iconName: aboutMeItem.iconName,
                         title: aboutMeItem.title,
                         count: aboutMeItem.count
@@ -416,15 +436,14 @@ public struct ProfileView: View {
                 }
             }
         }
-        .transition(.opacity.animation(.easeInOut))
+        .transition(.opacity)
     }
 
-#if os(iOS)
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .primaryAction) {
             Button {
-                store.send(.view(.menuButtonPressed), animation: .easeIn(duration: 0.3))
+                send(.menuButtonPressed, animation: reduceMotion ? nil : .easeIn(duration: 0.3))
             } label: {
                 Label {
                     Text("Profile actions", bundle: .module)
@@ -437,7 +456,6 @@ public struct ProfileView: View {
             .frame(width: 44, height: 44)
         }
     }
-#endif
 
     @ViewBuilder
     var onSaleView: some View {
@@ -448,15 +466,14 @@ public struct ProfileView: View {
                         if let url = URL(string: nft.imageURL) {
                             SharedViews.RemoteImageView(url: url)
                                 .frame(height: 168)
-                                .cornerRadius(8)
                                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
                                 .transition(.opacity)
                                 .overlay(alignment: .topLeading) {
                                     if nft.isNew {
-                                        Text("New")
+                                        Text("New", bundle: .module)
                                             .padding(8)
                                             .foregroundStyle(Color.neutral8)
-                                            .font(.custom(FontName.dmSansBold.rawValue, size: 14))
+                                            .font(Font(.dmSansBold, size: 14))
                                             .background(
                                                 Color.primary4
                                             )
@@ -482,20 +499,14 @@ public struct ProfileView: View {
                 }
             }
         }
-        .transition(.opacity.animation(.easeInOut))
-    }
-}
-
-// MARK: - Extensions
-extension Array {
-    subscript(safe index: Index) -> Element? {
-        return indices.contains(index) ? self[index] : nil
+        .transition(.opacity)
     }
 }
 
 // MARK: - Preview
-#Preview {
+@available(iOS 18, macOS 15, *)
+#Preview(traits: .dependencies { try $0.bootstrapDatabase() }) {
     NavigationStack {
-        ProfileView(store: .init(initialState: .init(), reducer: { ProfileFeatureReducer() }))
+        ProfileView(store: .init(initialState: .init(), reducer: { Profile() }))
     }
 }

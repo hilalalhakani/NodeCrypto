@@ -1,11 +1,13 @@
 import ComposableArchitecture
+import SharedModels
+import SharedViews
 import StyleGuide
 import SwiftUI
-import SharedViews
 
+@ViewAction(for: CollectibleFeature.self)
 public struct CollectibleView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<CollectibleFeature>
+    @Bindable public var store: StoreOf<CollectibleFeature>
 
     // MARK: - Initialization
     public init(store: StoreOf<CollectibleFeature>) {
@@ -25,22 +27,31 @@ public struct CollectibleView: View {
 
             VStack(spacing: 0) {
                 CollectibleTopBar(
-                    onBack: { store.send(.view(.backButtonTapped)) }
+                    onBack: { send(.backButtonTapped) }
                 )
 
                 BottomSheetBackground(cornerRadius: 32) {
-                    CollectibleGridContent(store: store, columns: columns)
+                    CollectibleGridContent(
+                        collections: store.collections,
+                        selectedCollectionID: store.selectedCollectionId,
+                        columns: columns,
+                        onCreate: { send(.createCollectionButtonTapped) },
+                        onSelect: { send(.collectionTapped($0)) }
+                    )
                 }
             }
 
             VStack {
                 Spacer()
                 Button {
-                    store.send(.view(.uploadItemTapped))
+                    send(.saveCollectibleButtonTapped)
                 } label: {
-                    Text("Upload item", bundle: .module)
-                        .font(Font(FontName.dmSansBold, size: 16))
-                        .foregroundColor(.white)
+                    HStack {
+                        if store.isSaving { ProgressView().tint(.white) }
+                        Text("Save collectible", bundle: .module)
+                    }
+                        .font(Font(.dmSansBold, size: 16))
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 24)
                         .padding(.vertical, 16)
                         .background(Color.primary1)
@@ -52,62 +63,98 @@ public struct CollectibleView: View {
                 .padding(.bottom, 24)
             }
         }
+        .disabled(store.isSaving)
+        .interactiveDismissDisabled(store.isSaving)
+        .alert($store.scope(\.$destination, action: \.destination).alert)
+        .sheet(item: $store.scope(\.$destination, action: \.destination).collectionForm) { form in
+            CollectionFormView(store: form)
+                .presentationDetents([.height(240), .large])
+                .interactiveDismissDisabled(form.isSaving)
+        }
         #if canImport(UIKit)
         .navigationBarHidden(true)
         #endif
     }
 }
 
+private struct CollectionFormView: View {
+    @Bindable var store: StoreOf<CollectibleFeature.CollectionForm>
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("New collection", bundle: .module).font(.headline)
+            TextField(text: $store.name) {
+                Text("Collection name", bundle: .module)
+            }
+            .textFieldStyle(.roundedBorder)
+            if store.saveFailed {
+                Text("Could not save collection. Try again.", bundle: .module)
+                    .foregroundStyle(.red)
+            }
+            HStack {
+                Button { store.send(.cancelButtonTapped) } label: { Text("Cancel", bundle: .module) }
+                Button { store.send(.createButtonTapped) } label: {
+                    if store.isSaving {
+                        ProgressView()
+                    } else {
+                        Text("Create", bundle: .module)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(store.trimmedName.isEmpty)
+            }
+        }
+        .disabled(store.isSaving)
+        .padding()
+    }
+}
+
 // MARK: - Subviews
 
 struct CollectibleGridContent: View {
-    @Bindable var store: StoreOf<CollectibleFeature>
+    let collections: [CollectionItem]
+    let selectedCollectionID: String?
     let columns: [GridItem]
-    
+    let onCreate: () -> Void
+    let onSelect: (String) -> Void
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                CollectibleHeader()
-                
-                gridContent
-                
-                Spacer().frame(height: 100) // Padding for sticky bottom button if implemented that way, or just spacing
-            }
-            .padding(24)
+        VStack(alignment: .leading, spacing: 32) {
+            CollectibleHeader()
+            gridContent
+            Spacer().frame(height: 100)
         }
+        .padding(24)
     }
 
     private var gridContent: some View {
         LazyVGrid(columns: columns, spacing: 8) {
-            // First "Create collection" Item
             createCollectionButton
-            
-            // Collection Items
-            ForEach(store.collections) { item in
+
+            ForEach(collections) { item in
                 collectionButton(for: item)
             }
         }
     }
 
     private var createCollectionButton: some View {
-        Button {
-            store.send(.view(.createCollectionTapped))
-        } label: {
+        Button(action: onCreate) {
             CreateCollectionCell()
         }
         .buttonStyle(.plain)
     }
 
-    private func collectionButton(for item: CollectibleFeature.CollectionItem) -> some View {
+    private func collectionButton(for item: CollectionItem) -> some View {
         Button {
-                store.send(.view(.collectionTapped(item.id)))
+            onSelect(item.id)
         } label: {
             CollectionCell(
                 item: item,
-                isSelected: store.selectedCollectionId == item.id
+                isSelected: selectedCollectionID == item.id
             )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selectedCollectionID == item.id ? .isSelected : [])
     }
 }
 
@@ -118,7 +165,7 @@ struct CollectibleTopBar: View {
         HStack(spacing: 16) {
             Button(action: onBack) {
                 Circle()
-                    .foregroundColor(Color.neutral6)
+                    .foregroundStyle(Color.neutral6)
                     .frame(width: 32, height: 32)
                     .overlay {
                         Image(systemName: "chevron.backward")
@@ -129,20 +176,11 @@ struct CollectibleTopBar: View {
                     }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text("Back", bundle: .module))
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("New collectible", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 24))
-                    .foregroundColor(.neutral2)
-                HStack(spacing: 8) {
-                    Image("Check", bundle: .module)
-                        .resizable()
-                        .frame(width: 24, height: 24)
-                    Text("Auto saved", bundle: .module)
-                        .font(Font(FontName.poppinsRegular, size: 12))
-                        .foregroundColor(.neutral3)
-                }
-            }
+            Text("New collectible", bundle: .module)
+                .font(Font(.poppinsBold, size: 24))
+                .foregroundStyle(Color.neutral2)
             Spacer()
         }
         .padding(.horizontal, 24)
@@ -156,20 +194,20 @@ struct CollectibleHeader: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text("2")
-                    .font(Font(FontName.poppinsBold, size: 12))
-                    .foregroundColor(.white)
+                    .font(Font(.poppinsBold, size: 12))
+                    .foregroundStyle(.white)
                     .frame(width: 24, height: 24)
                     .background(Color.neutral2)
                     .clipShape(Circle())
-                
+
                 Text("Collection", bundle: .module)
-                    .font(Font(FontName.poppinsRegular, size: 16))
-                    .foregroundColor(.neutral2)
+                    .font(Font(.poppinsRegular, size: 16))
+                    .foregroundStyle(Color.neutral2)
                     .lineLimit(1)
             }
             Text("Choose an existing collection or create a new one", bundle: .module)
-                .font(Font(FontName.poppinsRegular, size: 12))
-                .foregroundColor(.neutral4)
+                .font(Font(.poppinsRegular, size: 12))
+                .foregroundStyle(Color.neutral4)
                 .padding(.leading, 32)
         }
     }
@@ -183,13 +221,13 @@ struct CreateCollectionCell: View {
                 .frame(width: 32, height: 32)
                 .overlay {
                     Image(systemName: "plus")
-                        .foregroundColor(.white)
+                        .foregroundStyle(.white)
                         .font(.system(size: 16, weight: .bold))
                 }
             Spacer()
             Text("Create\ncollection", bundle: .module)
-                .font(Font(FontName.dmSansBold, size: 14))
-                .foregroundColor(.neutral2)
+                .font(Font(.dmSansBold, size: 14))
+                .foregroundStyle(Color.neutral2)
                 .multilineTextAlignment(.leading)
         }
         .padding(20)
@@ -205,13 +243,20 @@ struct CreateCollectionCell: View {
 }
 
 struct CollectionCell: View {
-    let item: CollectibleFeature.CollectionItem
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let item: CollectionItem
     let isSelected: Bool
-    
+
     var body: some View {
-        Image(item.imageName, bundle: .module)
-            .resizable()
-            .aspectRatio(contentMode: .fill)
+        Group {
+            if let artwork = item.imageName {
+                Image(collectionArtwork: artwork)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                Color.primary1
+            }
+        }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .clipped()
             .overlay(
@@ -225,15 +270,15 @@ struct CollectionCell: View {
                 VStack(alignment: .leading) {
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.white)
+                            .foregroundStyle(.white)
                             .font(.system(size: 20))
                     }
-                    
+
                     Spacer()
-                    
+
                     Text(item.title)
-                        .font(Font(FontName.dmSansBold, size: 14))
-                        .foregroundColor(.white)
+                        .font(Font(.dmSansBold, size: 14))
+                        .foregroundStyle(.white)
                         .multilineTextAlignment(.leading)
                 }
                 .padding(20),
@@ -242,12 +287,11 @@ struct CollectionCell: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 160)
             .cornerRadius(16)
-            .scaleEffect(isSelected ? 1.05 : 1.0)
+            .scaleEffect(isSelected && !reduceMotion ? 1.05 : 1)
             .overlay(
                 RoundedRectangle(cornerRadius: 16)
                     .stroke(isSelected ? Color.primary1 : Color.clear, lineWidth: 4)
             )
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isSelected)
     }
 }
-
-

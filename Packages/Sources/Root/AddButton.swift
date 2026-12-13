@@ -1,21 +1,15 @@
-import Dependencies
-import Foundation
-import HomeFeature
+import StyleGuide
 import SwiftUI
 
 public struct AddButton: View {
     let action: () -> Void
-    @Dependency(\.haptics) var haptics
 
     public init(action: @escaping () -> Void) {
         self.action = action
     }
 
     public var body: some View {
-        Button {
-            haptics.impactOccurred(.medium)
-            action()
-        } label: {
+        Button(action: action) {
             Label {
                 Text("Create collectible", bundle: .module)
             } icon: {
@@ -35,12 +29,14 @@ public struct AddButton: View {
 }
 
 public struct ScaleButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.9 : 1.0)
-            .animation(.easeInOut(duration: 0.1), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1.0)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 

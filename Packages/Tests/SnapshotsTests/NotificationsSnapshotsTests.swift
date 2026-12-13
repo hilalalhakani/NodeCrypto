@@ -1,91 +1,36 @@
-//
-//  NotificationsSnapshotsTests.swift
-//  Main
-//
-//  Created by Hilal Hakkani on 12/10/2024.
-//
-
+#if os(iOS)
 import ComposableArchitecture
-import DependenciesTestSupport
-import Foundation
 import NotificationsFeature
 import SharedModels
-import SnapshotTesting
-import SwiftUI
 import Testing
 
-#if os(iOS)
-@Suite(.dependencies {
-    $0.analyticsClient.sendAnalytics = { _ in }
-    $0.defaultInMemoryStorage = .init()
-})
-@MainActor
-struct NotificationsSnapshotsTests {
+extension DatabaseSnapshots {
+    @Suite
+    @MainActor
+    struct NotificationsSnapshotsTests {
+        @Test func loadingNotifications() {
+            assertScreenSnapshot(NotificationsView(store: .snapshot(.init())))
+        }
 
-    @Test
-    func testLoadingState() throws {
-        let store: StoreOf<NotificationFeature> = .init(
-            initialState: .init(),
-            reducer: { NotificationFeature() }
-        )
+        @Test func emptyNotifications() {
+            assertScreenSnapshot(NotificationsView(store: .snapshot(.init(itemsState: .empty, notifications: []))))
+        }
 
-        let notificationsView = NotificationsView(store: store)
-        try assert(notificationsView)
-    }
+        @Test(arguments: ScreenLanguage.allCases)
+        func loadedNotifications(_ language: ScreenLanguage) {
+            let followedCreator = SharedModels.Notification.mock2
+            let state = NotificationFeature.State(itemsState: .loaded, notifications: [.mock1, followedCreator])
+            state.$followOverrides = Shared(value: [followedCreator.creatorID: true])
 
-    @Test
-    func testEmptyState() throws {
-        let emptyNotifications: [SharedModels.Notification] = [
-            .mock1,
-            .mock2,
-        ]
-        let store = StoreOf<NotificationFeature>(
-            initialState: .init(
-                itemsState: .empty,
-                notifications: emptyNotifications
-            ),
-            reducer: { NotificationFeature() }
-        )
+            assertScreenSnapshot(
+                NotificationsView(store: .snapshot(state)),
+                language: language
+            )
+        }
 
-        let notificationsView = NotificationsView(store: store)
-        try assert(notificationsView)
-    }
-
-    @Test
-    func testLoadedState() throws {
-        let notifications: [SharedModels.Notification] = [
-            .mock1,
-            .mock2,
-        ]
-        let store = StoreOf<NotificationFeature>(
-            initialState: .init(
-                itemsState: .loaded,
-                notifications: notifications
-            ),
-            reducer: { NotificationFeature() }
-        )
-
-        let notificationsView = NotificationsView(store: store)
-        try assert(notificationsView)
-    }
-
-    @Test
-    func testLoadedState_french() throws {
-        let notifications: [SharedModels.Notification] = [
-            .mock1,
-        ]
-        let store = StoreOf<NotificationFeature>(
-            initialState: .init(
-                itemsState: .loaded,
-                notifications: notifications
-            ),
-            reducer: { NotificationFeature() }
-        )
-
-        let notificationsView = NotificationsView(store: store)
-            .environment(\.locale, Locale(identifier: "fr"))
-
-        try assert(notificationsView, named: "testLoadedState_fr")
+        @Test func notificationsLoadFailure() {
+            assertScreenSnapshot(NotificationsView(store: .snapshot(.init(itemsState: .failed, notifications: []))))
+        }
     }
 }
 #endif

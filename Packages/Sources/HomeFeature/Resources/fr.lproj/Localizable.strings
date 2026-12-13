@@ -8,10 +8,19 @@
 "Retry" = "Réessayer";
 
 /* No comment provided by engineer. */
-"Place a bid" = "Placer une offre";
-
-/* No comment provided by engineer. */
 "Failed to load items" = "Impossible de charger les éléments";
 
 /* No comment provided by engineer. */
 "Play NFT Preview" = "Lire l'aperçu NFT";
+
+"Playback position" = "Position de lecture";
+"Close preview" = "Fermer l’aperçu";
+"Hide playback controls" = "Masquer les commandes de lecture";
+"Pause" = "Mettre en pause";
+"Play" = "Lire";
+"Show playback controls" = "Afficher les commandes de lecture";
+"No creators yet" = "Aucun créateur pour le moment";
+"Follow" = "Suivre";
+"Unfollow" = "Ne plus suivre";
+"Volume" = "Volume";
+"Couldn’t save follow status. Try again." = "Impossible d’enregistrer votre choix de suivi. Réessayez.";

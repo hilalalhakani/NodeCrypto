@@ -48,13 +48,6 @@
     {
       "target" : {
         "containerPath" : "container:..\/Packages",
-        "identifier" : "KeychainTests",
-        "name" : "KeychainTests"
-      }
-    },
-    {
-      "target" : {
-        "containerPath" : "container:..\/Packages",
         "identifier" : "ConnectWalletFeatureTests",
         "name" : "ConnectWalletFeatureTests"
       }

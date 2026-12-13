@@ -1,59 +1,37 @@
-/* No comment provided by engineer. */
 "New collectible" = "Nouveau collectionnable";
-
-/* No comment provided by engineer. */
 "Next" = "Suivant";
 
-/* No comment provided by engineer. */
-"Auto saved" = "Sauvegarde auto";
-
-/* No comment provided by engineer. */
 "Upload file" = "Télécharger un fichier";
-
-/* No comment provided by engineer. */
 "Choose your file to upload" = "Choisissez votre fichier à télécharger";
 
-/* No comment provided by engineer. */
-"PNG, GIF, WEBP, MP4 or MP3. Max 1Gb." = "PNG, GIF, WEBP, MP4 ou MP3. Max 1 Go.";
-
-/* No comment provided by engineer. */
 "Item details" = "Détails de l'article";
-
-/* No comment provided by engineer. */
 "LABEL" = "LIBELLÉ";
-
-/* No comment provided by engineer. */
 "DESCRIPTION" = "DESCRIPTION";
-
-/* No comment provided by engineer. */
 "Fixed price" = "Prix fixe";
-
-/* No comment provided by engineer. */
 "Live auction" = "Vente aux enchères en direct";
-
-/* No comment provided by engineer. */
 "ROYALTIES" = "REDEVANCES";
 
-/* No comment provided by engineer. */
-"Upload item" = "Publier l'article";
-
-/* No comment provided by engineer. */
 "Collection" = "Collection";
-
-/* No comment provided by engineer. */
 "Choose an existing collection or create a new one" = "Choisissez une collection existante ou créez-en une nouvelle";
-
-/* No comment provided by engineer. */
 "Create\ncollection" = "Créer une\ncollection";
-
-/* No comment provided by engineer. */
 "Describe your item" = "Décrivez votre article";
-
-/* No comment provided by engineer. */
 "FIXED PRICE" = "PRIX FIXE";
-
-/* No comment provided by engineer. */
 "Unlock once purchased" = "Déverrouiller après achat";
-
-/* No comment provided by engineer. */
 "Put on sale" = "Mettre en vente";
+"Select images from your photo library." = "Sélectionnez des images dans votre photothèque.";
+"Save collectible" = "Enregistrer l’objet de collection";
+"New collection" = "Nouvelle collection";
+"Collection name" = "Nom de la collection";
+"Cancel" = "Annuler";
+"Create" = "Créer";
+"Could not save collectible" = "Impossible d’enregistrer l’objet de collection";
+"Your selections are still here. Try saving again." = "Vos sélections sont conservées. Réessayez.";
+"Back" = "Retour";
+"STARTING PRICE" = "PRIX DE DÉPART";
+"Change selection" = "Modifier la sélection";
+"Describe what makes this item unique" = "Décrivez ce qui rend cet objet unique";
+"For example, Redeemable Bitcoin Card" = "Par exemple, carte Bitcoin échangeable";
+"Content will be unlocked after successful transaction" = "Le contenu sera débloqué après la transaction.";
+"You’ll receive bids on this item" = "Vous recevrez des offres pour cet objet.";
+"Could not save collection. Try again." = "Impossible d’enregistrer la collection. Réessayez.";
+"Currency" = "Devise";

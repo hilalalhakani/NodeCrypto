@@ -22,21 +22,16 @@ let package = Package(
         .library(name: "NotificationsFeature", targets: ["NotificationsFeature"]),
         .library(name: "ConnectWalletFeature", targets: ["ConnectWalletFeature"]),
         .library(name: "StyleGuide", targets: ["StyleGuide"]),
-        .library(name: "TCAHelpers", targets: ["TCAHelpers"]),
+        .library(name: "AnalyticsClient", targets: ["AnalyticsClient"]),
         .library(name: "SharedModels", targets: ["SharedModels"]),
         .library(name: "SharedViews", targets: ["SharedViews"]),
         .library(name: "AuthenticationClient", targets: ["AuthenticationClient"]),
-        .library(name: "Keychain", targets: ["Keychain"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/pointfreeco/swift-composable-architecture", from: "1.17.1"),
-        .package(url: "https://github.com/pointfreeco/swift-custom-dump", from: "1.1.2"),
-        .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.12.0"),
-        .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.17.6"),
-        .package(url: "https://github.com/firebase/firebase-ios-sdk.git", from: "12.4.0"),
-        .package(url: "https://github.com/hmlongco/Factory", from: "3.0.4"),
-        .package(url: "https://github.com/hmlongco/Navigator", from: "2.0.2"),
-        .package(url: "https://github.com/tgrapperon/swift-dependencies-additions", revision: "0afff683710e63433847641562da5908fe01205f"),
+        .package(url: "https://github.com/pointfreeco/sqlite-data", from: "1.13.0"),
+        .package(url: "https://github.com/pointfreeco/swift-composable-architecture", from: "1.26.2"),
+        .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.17.2"),
+        .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.19.7"),
     ],
     targets: [
         // MARK: - Core Infrastructure
@@ -44,15 +39,17 @@ let package = Package(
         .target(
             name: "AppFeature",
             dependencies: [
+                "StyleGuide",
                 "APIClient",
                 "APIClientLive",
                 "Root",
                 "OnboardingFeature",
                 "ConnectWalletFeature",
-                "SharedViews",
                 "SharedModels",
-                "Keychain",
-                .product(name: "FactoryKit", package: "Factory"),
+                "AuthenticationClient",
+                "AnalyticsClient",
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+                .product(name: "Dependencies", package: "swift-dependencies"),
             ],
             resources: [.process("Resources")]
         ),
@@ -60,20 +57,22 @@ let package = Package(
             name: "AppFeatureTests",
             dependencies: [
                 "AppFeature",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
             ]
         ),
 
         .target(
             name: "Root",
             dependencies: [
+                "SharedModels",
                 "HomeFeature",
                 "ProfileFeature",
                 "NotificationsFeature",
                 "SearchFeature",
                 "CreateFeature",
                 "StyleGuide",
-                .product(name: "NavigatorUI", package: "Navigator"),
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+                .product(name: "Dependencies", package: "swift-dependencies"),
             ],
             resources: [.process("Media.xcassets"), .process("en.lproj"), .process("fr.lproj")]
         ),
@@ -81,7 +80,7 @@ let package = Package(
             name: "RootTests",
             dependencies: [
                 "Root",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
             ]
         ),
 
@@ -91,7 +90,7 @@ let package = Package(
             name: "OnboardingFeature",
             dependencies: [
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
-                "TCAHelpers",
+                "AnalyticsClient",
                 "StyleGuide",
                 "SharedViews"
             ],
@@ -101,7 +100,6 @@ let package = Package(
             name: "OnboardingFeatureTests",
             dependencies: [
                 "OnboardingFeature",
-                .product(name: "CustomDump", package: "swift-custom-dump"),
                 .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
             ]
         ),
@@ -111,11 +109,11 @@ let package = Package(
             dependencies: [
                 "APIClient",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
-                "TCAHelpers",
                 .product(name: "Dependencies", package: "swift-dependencies"),
                 "SharedModels",
                 "SharedViews",
-                "StyleGuide"
+                "StyleGuide",
+                .product(name: "DependenciesMacros", package: "swift-dependencies"),
             ],
             resources: [.process("Resources")]
         ),
@@ -123,21 +121,20 @@ let package = Package(
             name: "HomeTests",
             dependencies: [
                 "HomeFeature",
-                "SharedModels",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
             ]
         ),
 
         .target(
             name: "ProfileFeature",
             dependencies: [
-                "Keychain",
                 "AuthenticationClient",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 "StyleGuide",
                 "APIClient",
-                "TCAHelpers",
-                "SharedViews"
+                "SharedViews",
+                "SharedModels",
+                .product(name: "Dependencies", package: "swift-dependencies"),
             ],
             resources: [.process("Resources")]
         ),
@@ -145,36 +142,38 @@ let package = Package(
             name: "ProfileTests",
             dependencies: [
                 "ProfileFeature",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
             ]
         ),
 
         .target(
             name: "SearchFeature",
             dependencies: [
+                "HomeFeature",
                 "APIClient",
                 "SharedViews",
                 "StyleGuide",
-                "TCAHelpers",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
-                .product(name: "NavigatorUI", package: "Navigator")
+                "SharedModels",
+                .product(name: "Dependencies", package: "swift-dependencies"),
             ],
             resources: [.process("Resources")]
         ),
         .testTarget(
             name: "SearchFeatureTests",
-            dependencies: [
-                "SearchFeature",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
-            ]
+            dependencies: ["SearchFeature"]
         ),
 
         .target(
             name: "CreateFeature",
             dependencies: [
+                .product(name: "SQLiteData", package: "sqlite-data"),
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 "SharedViews",
-                "TCAHelpers"
+                "APIClient",
+                "SharedModels",
+                "StyleGuide",
+                .product(name: "Dependencies", package: "swift-dependencies"),
             ],
             resources: [.process("Resources")]
         ),
@@ -182,22 +181,19 @@ let package = Package(
             name: "CreateFeatureTests",
             dependencies: [
                 "CreateFeature",
-                "SharedViews",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
             ]
         ),
 
         .target(
             name: "NotificationsFeature",
             dependencies: [
-                "Keychain",
-                "AuthenticationClient",
                 "APIClient",
-                "TCAHelpers",
                 "StyleGuide",
                 "SharedViews",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
-                .product(name: "Dependencies", package: "swift-dependencies")
+                .product(name: "Dependencies", package: "swift-dependencies"),
+                "SharedModels",
             ],
             resources: [.process("Resources")]
         ),
@@ -205,19 +201,21 @@ let package = Package(
             name: "NotificationsFeatureTests",
             dependencies: [
                 "NotificationsFeature",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
             ]
         ),
 
         .target(
             name: "ConnectWalletFeature",
             dependencies: [
+                "SharedViews",
                 "APIClient",
                 "AuthenticationClient",
-                "Keychain",
                 "StyleGuide",
-                "TCAHelpers",
-                .product(name: "DependenciesAdditions", package: "swift-dependencies-additions")
+                "AnalyticsClient",
+                "SharedModels",
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+                .product(name: "Dependencies", package: "swift-dependencies"),
             ],
             resources: [.process("Resources")]
         ),
@@ -225,7 +223,7 @@ let package = Package(
             name: "ConnectWalletFeatureTests",
             dependencies: [
                 "ConnectWalletFeature",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
             ]
         ),
 
@@ -234,6 +232,7 @@ let package = Package(
         .target(
             name: "SharedModels",
             dependencies: [
+                .product(name: "SQLiteData", package: "sqlite-data"),
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 .product(name: "Dependencies", package: "swift-dependencies"),
             ]
@@ -244,7 +243,9 @@ let package = Package(
             dependencies: [
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 "StyleGuide",
-            ]
+                "SharedModels",
+            ],
+            resources: [.process("Resources")]
         ),
 
         .target(
@@ -257,9 +258,9 @@ let package = Package(
         ),
 
         .target(
-            name: "TCAHelpers",
+            name: "AnalyticsClient",
             dependencies: [
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+                .product(name: "Dependencies", package: "swift-dependencies"),
             ]
         ),
 
@@ -270,35 +271,30 @@ let package = Package(
             dependencies: [
                 .product(name: "Dependencies", package: "swift-dependencies"),
                 "SharedModels",
+                .product(name: "DependenciesMacros", package: "swift-dependencies"),
             ]
         ),
 
         .target(
             name: "APIClientLive",
-            dependencies: ["APIClient"]
+            dependencies: [
+                "APIClient",
+                "AuthenticationClient",
+                "SharedModels",
+                .product(name: "Dependencies", package: "swift-dependencies"),
+                .product(name: "SQLiteData", package: "sqlite-data"),
+            ],
+            resources: [.process("Resources")]
         ),
 
         .target(
             name: "AuthenticationClient",
             dependencies: [
-                "Keychain",
-                .product(name: "FirebaseAuth", package: "firebase-ios-sdk"),
+                .product(name: "SQLiteData", package: "sqlite-data"),
                 "SharedModels",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 .product(name: "Dependencies", package: "swift-dependencies")
             ]
-        ),
-
-        .target(
-            name: "Keychain",
-            dependencies: [
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
-                .product(name: "Dependencies", package: "swift-dependencies")
-            ]
-        ),
-        .testTarget(
-            name: "KeychainTests",
-            dependencies: ["Keychain"]
         ),
 
         // MARK: - Testing
@@ -306,22 +302,13 @@ let package = Package(
         .testTarget(
             name: "SnapshotsTests",
             dependencies: [
-                .product(name: "SnapshotTesting", package: "swift-snapshot-testing"),
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
-                .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-                "AppFeature",
-                "APIClientLive",
-                "CreateFeature",
-                "HomeFeature",
-                "ProfileFeature",
-                "SearchFeature",
-                "NotificationsFeature",
                 "ConnectWalletFeature",
-                "Keychain",
-                "SharedModels",
-                "StyleGuide",
-                "Root"
-            ]
+                "OnboardingFeature",
+                "Root",
+                .product(name: "SnapshotTesting", package: "swift-snapshot-testing"),
+                .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+            ],
+            exclude: ["__Snapshots__"]
         ),
     ]
 )

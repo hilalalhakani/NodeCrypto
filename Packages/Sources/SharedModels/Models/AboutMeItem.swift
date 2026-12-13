@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import SwiftUI
 
 public struct AboutMeItem: Identifiable, Equatable, Hashable, Sendable, Codable {
     public let title: String

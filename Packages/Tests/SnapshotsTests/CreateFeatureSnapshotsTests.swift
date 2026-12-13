@@ -1,106 +1,43 @@
+#if os(iOS)
 import ComposableArchitecture
 import CreateFeature
-import DependenciesTestSupport
 import Foundation
-import SnapshotTesting
+import StyleGuide
 import SwiftUI
 import Testing
 
-#if os(iOS)
-@Suite(.dependencies {
-    $0.continuousClock = .immediate
-})
 @MainActor
 struct CreateFeatureSnapshotsTests {
-
-    // MARK: - CreateView
-
-    @Test
-    func test_createView_empty() throws {
-        let store = Store(
-            initialState: CreateFeature.State(pickerMode: .single),
-            reducer: { CreateFeature() }
-        )
-
-        try assert(CreateView(store: store))
+    @Test func noPhotosSelected() {
+        assertScreenSnapshot(CreateView(store: .snapshot(.init(pickerMode: .single))))
     }
 
-    @Test
-    func test_createView_nextButtonDisabled() throws {
-        let store = Store(
-            initialState: CreateFeature.State(pickerMode: .single),
-            reducer: { CreateFeature() }
-        )
-        try assert(CreateView(store: store))
+    @Test func singlePhotoSelected() {
+        var state = CreateFeature.State(pickerMode: .single)
+        state.selectedImages = [
+            .init(id: UUID(0), image: Image(collectionArtwork: "Collection3"), data: Data())
+        ]
+
+        assertScreenSnapshot(CreateView(store: .snapshot(state)))
     }
 
-    @Test
-    func test_createView_nextButtonEnabled() throws {
-        var initialState = CreateFeature.State(pickerMode: .single)
-        initialState.isNextButtonEnabled = true
+    @Test func multiplePhotosSelected() {
+        var state = CreateFeature.State(pickerMode: .multiple)
+        state.selectedImages = [
+            .init(id: UUID(0), image: Image(collectionArtwork: "Collection1"), data: Data()),
+            .init(id: UUID(1), image: Image(collectionArtwork: "Collection4"), data: Data()),
+            .init(id: UUID(2), image: Image(collectionArtwork: "Collection5"), data: Data())
+        ]
 
-        let store = Store(
-            initialState: initialState,
-            reducer: { CreateFeature() }
-        )
-
-        try assert(CreateView(store: store))
+        assertScreenSnapshot(CreateView(store: .snapshot(state)))
     }
 
-    @Test
-    func test_createView_singleImageSelected() throws {
-        var initialState = CreateFeature.State(pickerMode: .single)
-        let placeholderImage = Image(systemName: "photo.fill")
-        let placeholderData = Data()
-        let item = CreateFeature.GalleryItem(image: placeholderImage, data: placeholderData)
-
-        initialState.selectedImages = [item]
-        initialState.selectedItems = [item.id]
-        initialState.selectedItem = item
-        initialState.isNextButtonEnabled = true
-
-        let store = Store(
-            initialState: initialState,
-            reducer: { CreateFeature() }
-        )
-
-        try assert(CreateView(store: store))
+    @Test func emptyItemDetails() {
+        assertScreenSnapshot(NavigationStack { ItemDetailsView(store: .snapshot(.init())) })
     }
 
-    @Test
-    func test_createView_multipleImagesSelected() throws {
-        var initialState = CreateFeature.State(pickerMode: .multiple)
-        let placeholderImage = Image(systemName: "photo.fill")
-        let items = (0..<3).map { _ in
-            CreateFeature.GalleryItem(image: placeholderImage, data: Data())
-        }
-
-        initialState.selectedImages = items
-        initialState.selectedItems = Set(items.map(\.id))
-        initialState.isNextButtonEnabled = true
-
-        let store = Store(
-            initialState: initialState,
-            reducer: { CreateFeature() }
-        )
-
-        try assert(CreateView(store: store))
-    }
-
-    // MARK: - ItemDetailsView
-
-    @Test
-    func test_itemDetailsView_defaultState() throws {
-        let store = Store(
-            initialState: ItemDetailsFeature.State(),
-            reducer: { ItemDetailsFeature() }
-        )
-
-        try assert(ItemDetailsView(store: store))
-    }
-
-    @Test
-    func test_itemDetailsView_fixedPrice() throws {
+    @Test(arguments: ScreenLanguage.allCases)
+    func fixedPrice(_ language: ScreenLanguage) {
         var state = ItemDetailsFeature.State()
         state.label = "Redeemable Bitcoin Card"
         state.description = "After purchasing you will be able to redeem this rare digital collectible."
@@ -109,16 +46,13 @@ struct CreateFeatureSnapshotsTests {
         state.currency = "ETH"
         state.royalties = "10"
 
-        let store = Store(
-            initialState: state,
-            reducer: { ItemDetailsFeature() }
+        assertScreenSnapshot(
+            NavigationStack { ItemDetailsView(store: .snapshot(state)) },
+            language: language
         )
-
-        try assert(ItemDetailsView(store: store))
     }
 
-    @Test
-    func test_itemDetailsView_liveAuction() throws {
+    @Test func liveAuction() {
         var state = ItemDetailsFeature.State()
         state.label = "Rare Digital Art"
         state.description = "One-of-a-kind NFT up for live auction."
@@ -127,60 +61,22 @@ struct CreateFeatureSnapshotsTests {
         state.currency = "ETH"
         state.royalties = "5"
 
-        let store = Store(
-            initialState: state,
-            reducer: { ItemDetailsFeature() }
-        )
-
-        try assert(ItemDetailsView(store: store))
+        assertScreenSnapshot(NavigationStack { ItemDetailsView(store: .snapshot(state)) })
     }
 
-    @Test
-    func test_itemDetailsView_unlockOncePurchased_enabled() throws {
+    @Test func unlockOncePurchased() {
         var state = ItemDetailsFeature.State()
         state.isUnlockOncePurchased = true
         state.isPutOnSale = true
 
-        let store = Store(
-            initialState: state,
-            reducer: { ItemDetailsFeature() }
-        )
-
-        try assert(ItemDetailsView(store: store))
+        assertScreenSnapshot(NavigationStack { ItemDetailsView(store: .snapshot(state)) })
     }
 
-    @Test
-    func test_itemDetailsView_putOnSale_disabled() throws {
+    @Test func notForSale() {
         var state = ItemDetailsFeature.State()
         state.isPutOnSale = false
 
-        let store = Store(
-            initialState: state,
-            reducer: { ItemDetailsFeature() }
-        )
-
-        try assert(ItemDetailsView(store: store))
-    }
-
-    @Test
-    func test_itemDetailsView_french() throws {
-        var state = ItemDetailsFeature.State()
-        state.label = "Redeemable Bitcoin Card"
-        state.description = "After purchasing you will be able to redeem this rare digital collectible."
-        state.isFixedPrice = true
-        state.isUnlockOncePurchased = true
-        state.isPutOnSale = true
-
-        let store = Store(
-            initialState: state,
-            reducer: { ItemDetailsFeature() }
-        )
-
-        try assert(
-            ItemDetailsView(store: store)
-                .environment(\.locale, Locale(identifier: "fr")),
-            named: "test_itemDetailsView_fr"
-        )
+        assertScreenSnapshot(NavigationStack { ItemDetailsView(store: .snapshot(state)) })
     }
 }
 #endif

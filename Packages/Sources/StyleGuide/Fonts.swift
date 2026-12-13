@@ -1,52 +1,37 @@
+import CoreText
 import Foundation
 import SwiftUI
 
-public enum FontName: String {
-    case dmSansRegular = "DMSans-Regular"
+public enum FontName: String, CaseIterable, Sendable {
     case dmSansBold = "DMSans-Bold"
-    case poppinsRegular = "Poppins-Regular"
+    case dmSansRegular = "DMSans-Regular"
     case poppinsBold = "Poppins-Bold"
+    case poppinsRegular = "Poppins-Regular"
+
+    public static func registerAllFonts() {
+        _ = registeredFonts
+    }
+
+    private static let registeredFonts: Void = {
+        for name in allCases {
+            guard let url = Bundle.module.url(forResource: name.rawValue, withExtension: "ttf") else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }()
 }
 
 public extension Font {
-    init(
-        _ fontName: FontName,
-        size: CGFloat
-    ) {
-#if canImport(UIKit)
-        UIFont.registerFont(
-            bundle: .module,
-            fontName: fontName.rawValue,
-            fontExtension: "ttf"
-        )
-#elseif canImport(AppKit)
-        NSFont.registerFont(
-            bundle: .module,
-            fontName: fontName.rawValue,
-            fontExtension: "ttf"
-        )
-#endif
-        self = Font.custom(fontName.rawValue, size: size)
+    init(_ name: FontName, size: CGFloat) {
+        FontName.registerAllFonts()
+        self = .custom(name.rawValue, size: size)
     }
 }
 
-#if DEBUG
-    struct Font_Previews: PreviewProvider {
-        static var previews: some View {
-            return VStack(alignment: .leading, spacing: 12) {
-                ForEach(
-                    [
-                        FontName.poppinsRegular,
-                        FontName.dmSansRegular,
-                        FontName.poppinsBold,
-                        FontName.dmSansBold
-                    ],
-                    id: \.self
-                ) { fontName in
-                    Text(verbatim: "Today's daily challenge")
-                        .font(Font(fontName, size: 22))
-                }
-            }
+#Preview {
+    VStack(alignment: .leading, spacing: 12) {
+        ForEach(FontName.allCases, id: \.self) { name in
+            Text(verbatim: name.rawValue)
+                .font(Font(name, size: 22))
         }
     }
-#endif
+}

@@ -4,16 +4,17 @@
 //  Created by Hilal Hakkani on 03/12/2024.
 //
 
+import APIClient
 import SwiftUI
 import SharedModels
 import ComposableArchitecture
-import TCAHelpers
 import StyleGuide
 import SharedViews
 
 @Reducer
-public struct AllCreatorsReducer: Sendable {
+public struct AllCreators: Sendable {
     @Dependency(\.apiClient.home) var api
+    private enum CancelID { case load }
 
     // MARK: - Initialization
     public init() {}
@@ -21,77 +22,84 @@ public struct AllCreatorsReducer: Sendable {
     // MARK: - State
     @ObservableState
     public struct State: Equatable, Sendable {
-        var creators: [Creator] = []
+        @Presents var alert: AlertState<Never>?
+        var creators: IdentifiedArrayOf<Creator>
+        @Shared(.creatorFollowOverrides) public var followOverrides
+        var isLoading = false
+        var loadFailed = false
+
+        public func isFollowing(_ creator: Creator) -> Bool {
+            followOverrides[creator.id] ?? creator.isFollowing
+        }
 
         public init(creators: [Creator]) {
-            self.creators = creators
+            self.creators = .init(creators, uniquingIDsWith: { first, _ in first })
         }
     }
 
-    // MARK: - Action
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-
-        public enum ViewAction: Sendable {
-            case onAppear
-            case followButtonTapped(Creator)
-        }
-
-        public enum InternalAction: Sendable {
-            case creatorsResponse(Result<[Creator], any Error>)
-        }
-
-        public enum DelegateAction: Sendable {}
+    public enum Action: Sendable {
+        case alert(PresentationAction<Never>)
+        case creatorsResponse(Result<[Creator], any Error>)
+        case followButtonTapped(Creator.ID)
+        case retryButtonTapped
+        case task
     }
 
-    // MARK: - Reducer
     public var body: some ReducerOf<Self> {
-
-        NestedAction(\.view) { state, action in
+        Reduce { state, action in
             switch action {
-                case .onAppear:
-                    guard state.creators.isEmpty else { return .none }
-                    return .run { send in
-                         do {
-                             let creators = try await api.getCreators()
-                             await send(.internal(.creatorsResponse(.success(creators))))
-                         } catch {
-                             await send(.internal(.creatorsResponse(.failure(error))))
-                         }
-                    }
+            case .alert:
+                return .none
 
-                case let .followButtonTapped(creator):
-                    // make api request here
-                    if let creator = state.creators.first(where: { $0.id == creator.id }), let index = state.creators.firstIndex(where: { $0.id == creator.id }) {
-                        // Update it locally
-                        state.creators[index] = .init(image: creator.image, name: creator.name, price: creator.price, isFollowing: !creator.isFollowing)
-                    }
-                    return .none
-            }
-        }
+            case .task, .retryButtonTapped:
+                guard state.creators.isEmpty else { return .none }
+                state.isLoading = true
+                state.loadFailed = false
+                return .run { [api] send in
+                    await send(.creatorsResponse(Result { try await api.getCreators() }))
+                }
+                .cancellable(id: CancelID.load, cancelInFlight: true)
 
-        NestedAction(\.internal) { state, action in
-            switch action {
+            case let .followButtonTapped(id):
+                guard state.alert == nil, let current = state.creators[id: id] else { return .none }
+                let previous = state.$followOverrides.withLock { overrides in
+                    overrides.updateValue(!(overrides[id] ?? current.isFollowing), forKey: id)
+                }
+                if state.$followOverrides.saveError != nil {
+                    state.$followOverrides.withLock { $0[id] = previous }
+                    state.alert = .followSaveFailed
+                }
+                return .none
+
             case let .creatorsResponse(.success(items)):
-                state.creators = items
+                state.creators = .init(items, uniquingIDsWith: { first, _ in first })
+                state.isLoading = false
                 return .none
+
             case .creatorsResponse(.failure):
+                state.isLoading = false
+                state.loadFailed = true
                 return .none
             }
         }
+        .ifLet(\.$alert, action: \.alert)
+    }
+}
 
+extension AlertState where Action == Never {
+    static var followSaveFailed: Self {
+        Self { TextState("Couldn’t save follow status. Try again.", bundle: .module) }
     }
 }
 
 // MARK: - AllCreatorsView
 public struct AllCreatorsView: View {
     // MARK: - Properties
-    let store: StoreOf<AllCreatorsReducer>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Bindable var store: StoreOf<AllCreators>
 
     // MARK: - Initialization
-    public init(store: StoreOf<AllCreatorsReducer>) {
+    public init(store: StoreOf<AllCreators>) {
         self.store = store
     }
 
@@ -99,28 +107,43 @@ public struct AllCreatorsView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(spacing: 20) {
-                ForEach(Array(store.creators.enumerated()), id: \.element) { index, creator in
+                ForEach(Array(store.creators.enumerated()), id: \.element.id) { index, creator in
                     CreatorCardView(
                         creator: creator,
+                        isFollowing: store.state.isFollowing(creator),
                         index: index,
                         onFollowTapped: {
-                            store.send(.view(.followButtonTapped(creator)))
+                            store.send(.followButtonTapped(creator.id), animation: reduceMotion ? nil : .default)
                         }
                     )
                 }
             }
             .padding(.horizontal, 16)
         }
-        .navigationTitle("Best sellers")
+        .overlay {
+            if store.isLoading {
+                ProgressView()
+            } else if store.loadFailed {
+                VStack {
+                    Text("Failed to load items", bundle: .module)
+                    Button { store.send(.retryButtonTapped) } label: { Text("Retry", bundle: .module) }
+                }
+            } else if store.creators.isEmpty {
+                Text("No creators yet", bundle: .module)
+            }
+        }
+        .alert($store.scope(\.$alert, action: \.alert))
+        .navigationTitle(Text("Best sellers", bundle: .module))
         .task {
-            store.send(.view(.onAppear))
+            await store.send(.task).finish()
         }
     }
 }
 
 // MARK: - View Components
-struct CreatorCardView: View {
+private struct CreatorCardView: View {
     let creator: Creator
+    let isFollowing: Bool
     let index: Int
     var onFollowTapped: () -> Void
 
@@ -137,7 +160,7 @@ struct CreatorCardView: View {
                                     .frame(width: 20, height: 20)
                                     .overlay {
                                         Text("\(index + 1)")
-                                            .font(.custom(FontName.dmSansBold.rawValue, size: 12))
+                                            .font(Font(.dmSansBold, size: 12))
                                             .foregroundStyle(Color.neutral8)
                                     }
                                     .offset(x: 4, y: -4)
@@ -152,26 +175,26 @@ struct CreatorCardView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(creator.name)
-                    .font(.custom(FontName.poppinsBold.rawValue, size: 14))
+                    .font(Font(.poppinsBold, size: 14))
                     .foregroundStyle(Color.neutral2)
                     .lineLimit(1)
 
                 Text(creator.price)
-                    .font(.custom(FontName.poppinsRegular.rawValue, size: 12))
+                    .font(Font(.poppinsRegular, size: 12))
                     .foregroundStyle(Color.neutral4)
             }
 
             Spacer()
 
             Button(action: onFollowTapped) {
-                Text(creator.isFollowing ? "Unfollow" : "Follow")
+                Text(isFollowing ? "Unfollow" : "Follow", bundle: .module)
             }
             .buttonStyle(.borderedProminent)
             .clipShape(.capsule)
             .frame(height: 32)
             .foregroundStyle(Color.neutral2)
-            .font(.custom(FontName.dmSansBold.rawValue, size: 12))
-            .tint(creator.isFollowing ? Color.neutral6 : Color.clear)
+            .font(Font(.dmSansBold, size: 12))
+            .tint(isFollowing ? Color.neutral6 : Color.clear)
             .overlay(
                 RoundedRectangle(cornerRadius: 90, style: .circular)
                     .inset(by: 1)

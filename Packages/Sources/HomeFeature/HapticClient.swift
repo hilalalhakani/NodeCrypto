@@ -24,10 +24,12 @@ public struct HapticClient: Sendable {
 
 #if canImport(UIKit)
 import UIKit
+#endif
 
 extension HapticClient: DependencyKey {
-    public static let liveValue = Self(
-        impactOccurred: { style in
+    public static var liveValue: Self {
+        #if canImport(UIKit)
+        Self(impactOccurred: { style in
             Task { @MainActor in
                 let uiStyle: UIImpactFeedbackGenerator.FeedbackStyle
                 switch style {
@@ -41,20 +43,14 @@ extension HapticClient: DependencyKey {
                 generator.prepare()
                 generator.impactOccurred()
             }
-        }
-    )
+        })
+        #else
+        Self(impactOccurred: { _ in })
+        #endif
+    }
 
-    public static let testValue = Self(
-        impactOccurred: { _ in }
-    )
+    public static var testValue: Self { Self(impactOccurred: { _ in }) }
 }
-#else
-extension HapticClient: DependencyKey {
-    // macOS has no programmatic haptic API; intentionally a no-op.
-    public static let liveValue = Self(impactOccurred: { _ in })
-    public static let testValue = Self(impactOccurred: { _ in })
-}
-#endif
 
 extension DependencyValues {
     public var haptics: HapticClient {

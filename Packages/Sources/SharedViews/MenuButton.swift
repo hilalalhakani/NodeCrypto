@@ -1,61 +1,61 @@
-import SwiftUI
 import StyleGuide
+import SwiftUI
 
-public struct ExpandingMenuButton: View {
-    @State public var isExpanded = false
-    @Binding public var selectedTitle: String
-    public var titles: [String]
+public struct ExpandingMenuButton<Selection: Hashable>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isExpanded = false
+    @Binding private var selection: Selection
+    private let options: [Selection]
+    private let bundle: Bundle
+    private let title: (Selection) -> LocalizedStringKey
 
-    public init(selectedTitle: Binding<String>, titles: [String]) {
-        self._selectedTitle = selectedTitle
-        self.titles = titles
+    public init(
+        selection: Binding<Selection>,
+        options: [Selection],
+        bundle: Bundle = .main,
+        title: @escaping (Selection) -> LocalizedStringKey
+    ) {
+        self._selection = selection
+        self.options = options
+        self.bundle = bundle
+        self.title = title
     }
 
     public var body: some View {
-        VStack(spacing: 16) {
-            ForEach(isExpanded ? titles : [selectedTitle], id: \.self) { menuItem in
-                Cell(title: menuItem, isSelected: selectedTitle == menuItem)
-                    .contentShape(.rect)
-                    .onTapGesture {
-                        if isExpanded, selectedTitle == menuItem {
-                            isExpanded = false
-                        } else {
-                            selectedTitle = menuItem
-                            isExpanded.toggle()
+        VStack(spacing: 4) {
+            ForEach(isExpanded ? options : [selection], id: \.self) { option in
+                Button {
+                    optionTapped(option)
+                } label: {
+                    HStack(spacing: 40) {
+                        Text(title(option), bundle: bundle)
+                        Spacer()
+                        if selection == option {
+                            Image(systemName: "checkmark")
+                                .accessibilityHidden(true)
                         }
                     }
+                    .font(Font(.poppinsRegular, size: 14))
+                    .foregroundStyle(Color.neutral8)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(option == selection ? .isSelected : [])
             }
         }
         .fixedSize()
-        .transition(.opacity)
-        .padding(16)
-        .background(
-            Color.glassDark
-        )
-        .clipShape(
-            RoundedRectangle(cornerRadius: !isExpanded ? 48 : 20, style: .circular)
-        )
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .background(Color.glassDark, in: RoundedRectangle(cornerRadius: isExpanded ? 20 : 48))
         .padding(16)
         .frame(maxHeight: .infinity, alignment: .bottom)
     }
 
-    struct Cell: View {
-        let title: String
-        let isSelected: Bool
-
-        var body: some View {
-            HStack(spacing: 40) {
-                Text(title)
-                    .frame(alignment: .leading)
-
-                Spacer()
-
-                if  isSelected {
-                    Image(systemName: "checkmark")
-                }
-            }
-            .font(.custom(FontName.poppinsRegular.rawValue, size: 14))
-            .foregroundStyle(Color.neutral8)
+    private func optionTapped(_ option: Selection) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+            if isExpanded { selection = option }
+            isExpanded.toggle()
         }
     }
 }

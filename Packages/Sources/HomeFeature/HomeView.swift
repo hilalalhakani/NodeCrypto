@@ -1,17 +1,14 @@
 import APIClient
 import StyleGuide
-import AVFoundation
-import AVKit
-import Dependencies
 import SwiftUI
 import ComposableArchitecture
 import SharedModels
-import TCAHelpers
 import SharedViews
 
 @Reducer
 public struct HomeFeature: Sendable {
     @Dependency(\.apiClient.home) var api
+    private enum CancelID { case load }
 
     // MARK: - Initialization
     public init() {}
@@ -20,147 +17,105 @@ public struct HomeFeature: Sendable {
     @ObservableState
     public struct State: Equatable, Sendable {
 
-        @Presents public var allCreatorsState: AllCreatorsReducer.State?
         public var creators: IdentifiedArrayOf<Creator> = []
+        @Presents public var destination: Destination.State?
         public var errorMessage: String?
         public var isLoading = true
         public var nfts: IdentifiedArrayOf<NFTItem> = []
-        @Presents public var playerViewReducerState: PlayerViewReducer.State?
 
-        public init() {}
-        
         public init(
-            allCreatorsState: AllCreatorsReducer.State? = nil,
             creators: [Creator] = [],
             errorMessage: String? = nil,
             isLoading: Bool = true,
             nfts: [NFTItem] = [],
-            playerViewReducerState: PlayerViewReducer.State? = nil
+            destination: Destination.State? = nil
         ) {
-            self.allCreatorsState = allCreatorsState
-            self.creators = .init(uniqueElements: creators)
+            self.creators = .init(creators, uniquingIDsWith: { first, _ in first })
             self.errorMessage = errorMessage
             self.isLoading = isLoading
-            self.nfts = .init(uniqueElements: nfts)
-            self.playerViewReducerState = playerViewReducerState
+            self.nfts = .init(nfts, uniquingIDsWith: { first, _ in first })
+            self.destination = destination
         }
     }
 
-    // MARK: - Action
-    @CasePathable
-    public enum Action: Sendable, TCAFeatureAction {
-        case delegate(DelegateAction)
-        case `internal`(InternalAction)
-        case view(ViewAction)
+    public struct Catalog: Equatable, Sendable {
+        let creators: [Creator]
+        let nfts: [NFTItem]
     }
 
-    @CasePathable
-    public enum DelegateAction: Sendable {}
-
-    @CasePathable
-    public enum InternalAction: Sendable {
-        case allCreatorsAction(PresentationAction<AllCreatorsReducer.Action>)
-        case creatorsResponse(Result<[Creator], any Error>)
-        case nftsResponse(Result<[NFTItem], any Error>)
-        case playerViewAction(PresentationAction<PlayerViewReducer.Action>)
+    @Reducer
+    public enum Destination {
+        case allCreators(AllCreators)
+        case player(PlayerFeature)
     }
 
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case allCreatorsButtonTapped
-        case nftTapped(NFTItem)
-        case retryButtonTapped
-        case task
+    public enum Action: ViewAction, Sendable {
+        case catalogResponse(Result<Catalog, any Error>)
+        case destination(PresentationAction<Destination.Action>)
+        case view(View)
+
+        @CasePathable
+        public enum View: Sendable {
+            case allCreatorsButtonTapped
+            case nftTapped(NFTItem.ID)
+            case retryButtonTapped
+            case task
+        }
     }
 
-    // MARK: - Reducer
-    public var body: some Reducer<State, Action> {
+    public var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case let .catalogResponse(.success(catalog)):
+                state.creators = .init(catalog.creators, uniquingIDsWith: { first, _ in first })
+                state.nfts = .init(catalog.nfts, uniquingIDsWith: { first, _ in first })
+                state.isLoading = false
+                return .none
 
-        CombineReducers {
-            // MARK: Internal Actions
-            NestedAction(\.internal) { state, action in
+            case .catalogResponse(.failure):
+                state.errorMessage = String(localized: "Failed to load items", bundle: .module)
+                state.isLoading = false
+                return .none
 
-                switch action {
-                case .allCreatorsAction:
-                    return .none
+            case .destination:
+                return .none
 
-                case .creatorsResponse(.failure):
-                    state.errorMessage = String(localized: "Failed to load items", bundle: .module)
-                    state.isLoading = false
-                    return .none
+            case .view(.allCreatorsButtonTapped):
+                guard state.destination == nil else { return .none }
+                state.destination = .allCreators(.init(creators: state.creators.elements))
+                return .none
 
-                case let .creatorsResponse(.success(items)):
-                    state.creators = .init(uniqueElements: items)
-                    return .none
+            case let .view(.nftTapped(id)):
+                guard state.destination == nil, let nftItem = state.nfts[id: id], nftItem.hasPlayablePreview
+                else { return .none }
+                state.destination = .player(.init(nft: nftItem))
+                return .none
 
-                case .nftsResponse(.failure):
-                    state.errorMessage = String(localized: "Failed to load items", bundle: .module)
-                    state.isLoading = false
-                    return .none
-
-                case let .nftsResponse(.success(items)):
-                    state.nfts = .init(uniqueElements: items)
-                    state.isLoading = false
-                    return .none
-
-                case .playerViewAction(.presented(.delegate(.playerClosed))):
-                    state.playerViewReducerState = nil
-                    return .none
-
-                case .playerViewAction:
-                    return .none
+            case .view(.retryButtonTapped), .view(.task):
+                state.errorMessage = nil
+                state.isLoading = state.nfts.isEmpty && state.creators.isEmpty
+                return .run { [api] send in
+                    await send(.catalogResponse(Result {
+                        async let creators = api.getCreators()
+                        async let nfts = api.getNFTs()
+                        return try await Catalog(creators: creators, nfts: nfts)
+                    }))
                 }
-            }
-
-            // MARK: View Actions
-            NestedAction(\.view) { state, action in
-
-                switch action {
-
-                case .allCreatorsButtonTapped:
-                    state.allCreatorsState = .init(
-                        creators: state.creators.elements
-                    )
-                    return .none
-
-                case let .nftTapped(nftItem):
-                    state.playerViewReducerState = .init(nft: nftItem)
-                    return .none
-
-                case .retryButtonTapped, .task:
-                    guard state.nfts.isEmpty && state.creators.isEmpty else { return .none }
-                    state.errorMessage = nil
-                    state.isLoading = true
-                    return .run { send in
-                        do {
-                            async let creators = try await api.getCreators()
-                            async let nfts = try await api.getNFTS()
-
-                            let (fetchedCreators, fetchedNFTs) = try await (creators, nfts)
-
-                            await send(.internal(.creatorsResponse(.success(fetchedCreators))))
-                            await send(.internal(.nftsResponse(.success(fetchedNFTs))))
-                        } catch {
-                            await send(.internal(.creatorsResponse(.failure(error))))
-                            await send(.internal(.nftsResponse(.failure(error))))
-                        }
-                    }
-
-                }
+                .cancellable(id: CancelID.load, cancelInFlight: true)
             }
         }
-        .ifLet(\.$allCreatorsState, action: \.internal.allCreatorsAction) {
-            AllCreatorsReducer()
-        }
-        .ifLet(\.$playerViewReducerState, action: \.internal.playerViewAction) {
-            PlayerViewReducer()
-        }
+        .ifLet(\.$destination, action: \.destination)
     }
 }
 
+extension HomeFeature.Destination.State: Equatable, Sendable {}
+extension HomeFeature.Destination.Action: Sendable {}
+
+@ViewAction(for: HomeFeature.self)
 public struct HomeView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<HomeFeature>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Bindable public var store: StoreOf<HomeFeature>
 
     // MARK: - Initialization
     public init(store: StoreOf<HomeFeature>) {
@@ -169,46 +124,28 @@ public struct HomeView: View {
 
     // MARK: - Body
     public var body: some View {
-        Group {
+        VStack(spacing: 0) {
             if let errorMessage = store.errorMessage {
                 HomeErrorView(
                     message: errorMessage,
                     onRetry: {
-                        store.send(.view(.retryButtonTapped))
+                        send(.retryButtonTapped)
                     }
                 )
-            } else {
+            }
+            if store.errorMessage == nil || !store.nfts.isEmpty || !store.creators.isEmpty {
                 mainContentView
             }
         }
-        .transition(.opacity)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.easeInOut(duration: 0.3), value: store.errorMessage)
-        #if canImport(UIKit)
-        .fullScreenCover(
-            item: $store.scope(
-                state: \.playerViewReducerState,
-                action: \.internal.playerViewAction
-            )
-        ) { store in
-            PlayerView(store: store)
-        }
-        #else
-        .sheet(
-            item: $store.scope(
-                state: \.playerViewReducerState,
-                action: \.internal.playerViewAction
-            )
-        ) { store in
-            PlayerView(store: store)
-        }
-        #endif
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: store.errorMessage)
+        .playerPresentation(item: $store.scope(\.$destination, action: \.destination).player)
         .navigationDestination(
-            item: $store.scope(state: \.allCreatorsState, action: \.internal.allCreatorsAction),
+            item: $store.scope(\.$destination, action: \.destination).allCreators,
             destination: AllCreatorsView.init
         )
         .task {
-            store.send(.view(.task))
+            await send(.task).finish()
         }
     }
 
@@ -216,7 +153,7 @@ public struct HomeView: View {
     private var mainContentView: some View {
         VStack(alignment: .leading, spacing: 0) {
             HomeHeaderView(isLoading: store.isLoading) {
-                store.send(.view(.allCreatorsButtonTapped))
+                send(.allCreatorsButtonTapped)
             }
 
             BestSellersSection(
@@ -227,8 +164,8 @@ public struct HomeView: View {
             FeaturedItemsSection(
                 nfts: store.nfts,
                 isLoading: store.isLoading
-            ) { nft in
-                store.send(.view(.nftTapped(nft)))
+            ) { id in
+                send(.nftTapped(id))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -244,7 +181,7 @@ private struct HomeHeaderView: View {
     var body: some View {
         HStack {
             Text("Best sellers", bundle: .module)
-                .font(Font(FontName.dmSansBold, size: 32))
+                .font(Font(.dmSansBold, size: 32))
                 .foregroundStyle(Color.neutral2)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -252,6 +189,7 @@ private struct HomeHeaderView: View {
                 Image(systemName: "arrow.right")
                     .foregroundStyle(.gray)
             }
+            .disabled(isLoading)
             .accessibilityLabel(String(localized: "View all best sellers", bundle: .module))
         }
         .padding(.horizontal, 20)
@@ -261,6 +199,7 @@ private struct HomeHeaderView: View {
 }
 
 private struct BestSellersSection: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let creators: IdentifiedArrayOf<Creator>
     let isLoading: Bool
 
@@ -284,16 +223,17 @@ private struct BestSellersSection: View {
             .scrollTargetLayout()
         }
         .scrollTargetBehavior(.viewAligned)
-        .animation(.easeInOut(duration: 0.4), value: isLoading)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: isLoading)
         .frame(height: 100)
         .padding(.bottom, 12)
     }
 }
 
 private struct FeaturedItemsSection: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let nfts: IdentifiedArrayOf<NFTItem>
     let isLoading: Bool
-    let onNFTTapped: (NFTItem) -> Void
+    let onNFTTapped: (NFTItem.ID) -> Void
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -301,12 +241,14 @@ private struct FeaturedItemsSection: View {
                 Group {
                     if !isLoading {
                         ForEach(nfts) { nft in
-                            Button {
-                                onNFTTapped(nft)
-                            } label: {
+                            if nft.hasPlayablePreview {
+                                Button { onNFTTapped(nft.id) } label: {
+                                    FeaturedItem(nft: nft)
+                                }
+                                .buttonStyle(.plain)
+                            } else {
                                 FeaturedItem(nft: nft)
                             }
-                            .buttonStyle(.plain)
                         }
                     } else {
                         ForEach(0..<3, id: \.self) { _ in
@@ -323,7 +265,7 @@ private struct FeaturedItemsSection: View {
             .scrollTargetLayout()
         }
         .scrollTargetBehavior(.paging)
-        .animation(.easeInOut(duration: 0.4), value: isLoading)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: isLoading)
     }
 }
 
@@ -389,7 +331,7 @@ private struct FeaturedItem: View {
                 RemoteImageView(url: url)
                     .clipShape(.rect(cornerRadius: 24))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityLabel("NFT image: \(nft.name)")
+                    .accessibilityLabel(Text(nft.name))
             } else {
                 RoundedRectangle(cornerRadius: 24)
                     .fill(Color.gray.opacity(0.2))
@@ -403,9 +345,8 @@ private struct FeaturedItem: View {
             VStack(spacing: 0) {
                 itemInfoView
                 Spacer()
-                playButton
+                if nft.hasPlayablePreview { playButton }
                 Spacer()
-                placeBidButton
             }
         }
     }
@@ -435,7 +376,7 @@ private struct FeaturedItem: View {
                                 .frame(width: 20, height: 20)
                         }
 
-                        Text(nft.cryptoPrice)
+                        Text(nft.creator)
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(.gray)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -465,20 +406,4 @@ private struct FeaturedItem: View {
             .accessibilityAddTraits(.isButton)
     }
 
-    private var placeBidButton: some View {
-        Button(action: {
-            // TODO: Implement bid action
-        }) {
-            Text("Place a bid", bundle: .module)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 5)
-        }
-        .buttonStyle(.borderedProminent)
-        .font(.system(size: 16, weight: .bold))
-        .foregroundStyle(.white)
-        .tint(.black)
-        .clipShape(Capsule())
-        .padding(.vertical, 20)
-        .accessibilityHint("Opens a sheet to place a bid on this NFT")
-    }
 }

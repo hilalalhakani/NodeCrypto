@@ -8,10 +8,19 @@
 "Retry" = "Retry";
 
 /* No comment provided by engineer. */
-"Place a bid" = "Place a bid";
-
-/* No comment provided by engineer. */
 "Failed to load items" = "Failed to load items";
 
 /* No comment provided by engineer. */
 "Play NFT Preview" = "Play NFT Preview";
+
+"Playback position" = "Playback position";
+"Close preview" = "Close preview";
+"Hide playback controls" = "Hide playback controls";
+"Pause" = "Pause";
+"Play" = "Play";
+"Show playback controls" = "Show playback controls";
+"No creators yet" = "No creators yet";
+"Follow" = "Follow";
+"Unfollow" = "Unfollow";
+"Volume" = "Volume";
+"Couldn’t save follow status. Try again." = "Couldn’t save follow status. Try again.";

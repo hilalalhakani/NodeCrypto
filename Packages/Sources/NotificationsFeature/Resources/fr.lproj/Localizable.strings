@@ -13,5 +13,7 @@
 /* No comment provided by engineer. */
 "Follow" = "Suivre";
 
-/* No comment provided by engineer. */
-"No notifications yet" = "Aucune notification pour l'instant";
+"Could not load notifications" = "Impossible de charger les notifications";
+"Retry" = "Réessayer";
+"Unfollow" = "Ne plus suivre";
+"Couldn’t save follow status. Try again." = "Impossible d’enregistrer votre choix de suivi. Réessayez.";

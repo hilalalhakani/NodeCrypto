@@ -1,54 +1,39 @@
-import SwiftUI
 import StyleGuide
+import SwiftUI
 
 struct OnboardingBarStepper: View {
-    let numberOfSteps: Int
-
     @Binding var currentStep: OnboardingStep
 
     var body: some View {
         HStack {
-            ForEach(Array(OnboardingStep.allCases.prefix(numberOfSteps)), id: \.self) { step in
-                Button(
-                    action: {
-                        currentStep = step
-                    },
-                    label: {
-                        RoundedRectangle(cornerRadius: 4, style: .circular)
-                    }
-                )
-                .animation(.easeIn, value: currentStep)
-                .accessibilityLabel(
-                    Text("Onboarding page", bundle: .module)
-                )
-                .accessibilityValue(
-                    step == currentStep
-                        ? Text("Current page", bundle: .module)
-                        : Text("\(step.rawValue + 1)/\(numberOfSteps)")
-                )
-                .buttonStyle(
-                    StepperBarButtonStyle(
-                        selectedIndex: $currentStep.wrappedValue.rawValue,
-                        currentIndex: step.rawValue
-                    ))
+            ForEach(OnboardingStep.allCases, id: \.self) { step in
+                Button {
+                    currentStep = step
+                } label: {
+                    RoundedRectangle(cornerRadius: 4, style: .circular)
+                        .foregroundStyle(step == currentStep ? Color.primary1 : Color.stepperInactive)
+                        .frame(width: step == currentStep ? 24 : 12, height: 4)
+                        .contentShape(Rectangle().inset(by: -4))
+                }
+                .buttonStyle(.plain)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Onboarding page", bundle: .module))
+        .accessibilityValue(Text("\(currentStep.rawValue + 1)/\(OnboardingStep.allCases.count)"))
+        .accessibilityAdjustableAction { pageAdjusted($0) }
     }
-}
 
-#if DEBUG
-
-#Preview {
-
-    struct Preview: View {
-        @State var currentStep = OnboardingStep.step1
-        var body: some View {
-            OnboardingBarStepper(numberOfSteps: 4, currentStep: $currentStep)
+    private func pageAdjusted(_ direction: AccessibilityAdjustmentDirection) {
+        switch direction {
+        case .increment: currentStep.next()
+        case .decrement: currentStep.previous()
+        @unknown default: break
         }
     }
-
-    return Preview()
-        .preferredColorScheme(.dark)
 }
 
-#endif
+#Preview {
+    @Previewable @State var currentStep = OnboardingStep.step1
+    OnboardingBarStepper(currentStep: $currentStep)
+}

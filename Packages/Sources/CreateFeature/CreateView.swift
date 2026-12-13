@@ -1,12 +1,12 @@
-
 import ComposableArchitecture
+import SharedViews
 import StyleGuide
 import SwiftUI
-import SharedViews
 
+@ViewAction(for: CreateFeature.self)
 public struct CreateView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<CreateFeature>
+    @Bindable public var store: StoreOf<CreateFeature>
 
     // MARK: - Initialization
     public init(store: StoreOf<CreateFeature>) {
@@ -15,58 +15,61 @@ public struct CreateView: View {
 
     // MARK: - Body
     public var body: some View {
-        NavigationStack {
+        NavigationStack(path: $store.scope(\.path, action: \.path)) {
             ZStack {
-                Color.white
+                Color.neutral8
                     .ignoresSafeArea()
 
                 VStack(spacing: 0) {
                     CreateTopBar(
                         isNextButtonEnabled: store.isNextButtonEnabled,
-                        onBack: { store.send(.view(.backButtonTapped)) },
-                        onNext: { store.send(.view(.nextButtonTapped)) }
+                        onBack: { send(.backButtonTapped) },
+                        onNext: { send(.nextButtonTapped) }
                     )
-                    
-                    VStack(spacing: 0) {
-                        UploadFileSection(
-                            selectedImagesCount: store.selectedImages.count,
-                            selectedImages: store.selectedImages,
-                            picker: ImagePickerView(
-                                store: store.scope(
-                                    state: \.picker,
-                                    action: \.internal.picker
-                                ),
-                                label: {
+
+                    UploadFileSection(
+                        selectedImages: store.selectedImages,
+                        picker: ImagePickerView(
+                            store: store.scope(
+                                state: \.picker,
+                                action: \.picker
+                            ),
+                            label: {
+                                if store.selectedImages.isEmpty {
                                     VStack(spacing: 10) {
-                                        Image("FileUpload")
+                                        Image(systemName: "photo.badge.plus")
                                             .resizable()
                                             .frame(width: 40, height: 40)
-                                        Text("PNG, GIF, WEBP, MP4 or MP3. Max 1Gb.", bundle: .module)
-                                            .font(Font(FontName.poppinsBold, size: 12))
-                                            .foregroundColor(.neutral4)
+                                        Text("Select images from your photo library.", bundle: .module)
+                                            .font(Font(.poppinsBold, size: 12))
+                                            .foregroundStyle(Color.neutral4)
                                     }
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .padding(.vertical, 48)
-                                    .background(Color.white)
+                                    .background(Color.neutral8)
                                     .cornerRadius(24)
+                                } else {
+                                    Text("Change selection", bundle: .module)
+                                        .font(Font(.dmSansBold, size: 14))
                                 }
-                            )
+                            }
                         )
-                    }
+                    )
                     .background(Color.connectWalletGradient1.opacity(0.2))
                     .clipShape(.rect(topLeadingRadius: 32, topTrailingRadius: 32))
                     .ignoresSafeArea(edges: .bottom)
                 }
             }
-            .navigationDestination(
-                item: $store.scope(state: \.itemDetails, action: \.internal.itemDetails)
-            ) { store in
-                ItemDetailsView(store: store)
-            }
-            .onAppear { store.send(.view(.onAppear)) }
             #if canImport(UIKit)
             .navigationBarHidden(true)
             #endif
+        } destination: { store in
+            switch store.case {
+            case let .itemDetails(store):
+                ItemDetailsView(store: store)
+            case let .collectible(store):
+                CollectibleView(store: store)
+            }
         }
     }
 }
@@ -82,7 +85,7 @@ struct CreateTopBar: View {
         HStack(spacing: 16) {
             Button(action: onBack) {
                 Circle()
-                    .foregroundColor(Color.neutral6)
+                    .foregroundStyle(Color.neutral6)
                     .frame(width: 32, height: 32)
                     .overlay {
                         Image(systemName: "chevron.backward")
@@ -93,26 +96,16 @@ struct CreateTopBar: View {
                     }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text("Back", bundle: .module))
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("New collectible", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 12))
-                    .foregroundColor(.neutral1)
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .resizable()
-                        .frame(width: 16, height: 16)
-                        .foregroundColor(.green)
-                    Text("Auto saved", bundle: .module)
-                        .font(Font(FontName.poppinsBold, size: 12))
-                        .foregroundColor(.neutral4)
-                }
-            }
+            Text("New collectible", bundle: .module)
+                .font(Font(.poppinsBold, size: 12))
+                .foregroundStyle(Color.neutral1)
             Spacer()
             Button(action: onNext) {
                 Text("Next", bundle: .module)
-                    .font(Font(FontName.poppinsBold, size: 12))
-                    .foregroundColor(.white)
+                    .font(Font(.poppinsBold, size: 12))
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(Color.primary1)
@@ -128,8 +121,8 @@ struct CreateTopBar: View {
 }
 
 struct UploadFileSection<Picker: View>: View {
-    let selectedImagesCount: Int
-    let selectedImages: [CreateFeature.GalleryItem]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let selectedImages: IdentifiedArrayOf<CreateFeature.GalleryItem>
     let picker: Picker
 
     var body: some View {
@@ -137,31 +130,30 @@ struct UploadFileSection<Picker: View>: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text("\(selectedImagesCount)")
-                            .font(Font(FontName.poppinsBold, size: 12))
-                            .foregroundColor(.white)
+                        Text("\(selectedImages.count)")
+                            .font(Font(.poppinsBold, size: 12))
+                            .foregroundStyle(.white)
                             .frame(width: 24, height: 24)
                             .background(Color.neutral1)
                             .clipShape(Circle())
                         Text("Upload file", bundle: .module)
-                            .font(Font(FontName.poppinsBold, size: 12))
-                            .foregroundColor(.neutral1)
+                            .font(Font(.poppinsBold, size: 12))
+                            .foregroundStyle(Color.neutral1)
                     }
                     Text("Choose your file to upload", bundle: .module)
-                        .font(Font(FontName.poppinsBold, size: 12))
-                        .foregroundColor(.neutral4)
+                        .font(Font(.poppinsBold, size: 12))
+                        .foregroundStyle(Color.neutral4)
                         .padding(.leading, 32)
                 }
 
-                if selectedImages.isEmpty {
-                    picker
-                        .transition(.opacity)
-                } else {
+                if !selectedImages.isEmpty {
                     SelectedImagesContent(items: selectedImages)
-                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                        .transition(.opacity)
                 }
+                picker
             }
             .frame(maxHeight: .infinity)
+            .animation(reduceMotion ? nil : .easeInOut, value: selectedImages.isEmpty)
         }
         .padding(24)
         .frame(maxHeight: .infinity)
@@ -169,7 +161,7 @@ struct UploadFileSection<Picker: View>: View {
 }
 
 struct SelectedImagesContent: View {
-    let items: [CreateFeature.GalleryItem]
+    let items: IdentifiedArrayOf<CreateFeature.GalleryItem>
 
     var body: some View {
         if items.count == 1, let item = items.first {
@@ -188,14 +180,14 @@ struct SingleImageView: View {
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.white)
+            .background(Color.neutral8)
             .clipShape(RoundedRectangle(cornerRadius: 24))
             .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 5)
     }
 }
 
 struct MultipleImagesCarousel: View {
-    let items: [CreateFeature.GalleryItem]
+    let items: IdentifiedArrayOf<CreateFeature.GalleryItem>
 
     var body: some View {
         TabView {
@@ -204,7 +196,7 @@ struct MultipleImagesCarousel: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.white)
+                    .background(Color.neutral8)
                     .clipShape(RoundedRectangle(cornerRadius: 24))
                     .padding(.horizontal, 4)
             }

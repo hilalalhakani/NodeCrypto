@@ -7,23 +7,21 @@
 
 import AVFoundation
 import ComposableArchitecture
+import StyleGuide
 import SwiftUI
 
 @Reducer
-public struct CustomSliderReducer: Sendable {
+public struct PlaybackSlider: Sendable {
     // MARK: - Properties
-    @Dependency(\.videoPlayer) var player
     @Dependency(\.haptics) var haptics
-
-    private enum CancelID { 
-        case timeUpdates
-    }
+    @Dependency(\.videoPlayer) var player
+    private enum CancelID { case observe, seek }
 
     // MARK: - State
     @ObservableState
     public struct State: Equatable, Sendable {
-        var duration: Double
         var currentTime: Double
+        var duration: Double
         var isDragging: Bool
         
         public init(
@@ -37,133 +35,122 @@ public struct CustomSliderReducer: Sendable {
         }
 
         var progress: Double {
-            guard duration > 0 else { return 0 }
-            return currentTime / duration
+            guard duration.isFinite, duration > 0, currentTime.isFinite else { return 0 }
+            return (currentTime / duration).clamped(to: 0...1)
         }
     }
 
     // MARK: - Action
     public enum Action: Sendable {
-        case onAppear
-        case gestureStarted
+        case accessibilityProgressAdjusted(Double)
         case gestureChanged(CGPoint, size: CGSize)
         case gestureEnded
-        case videoAssetLoaded(duration: Double)
         case playbackTimeUpdated(CMTime)
-        case startTimeUpdates
+        case task
+        case videoAssetLoaded(duration: Double)
     }
 
     // MARK: - Reducer
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case .onAppear:
-                return .run { [player] send in
-                    await withThrowingTaskGroup(of: Void.self) { group in
-                        group.addTask {
-                            for await duration in await player.duration() where duration.isValid {
-                                await send(.videoAssetLoaded(duration: duration.seconds))
-                            }
+            case .task:
+                return .merge(
+                    .run { @MainActor [player] send in
+                        for await duration in player.duration() {
+                            send(.videoAssetLoaded(duration: duration.seconds))
                         }
-
-                        group.addTask {
-                            await send(.startTimeUpdates)
+                    },
+                    .run { @MainActor [player] send in
+                        for await time in player.currentTime() {
+                            send(.playbackTimeUpdated(time))
                         }
                     }
-                }
-
-            case .startTimeUpdates:
-                return .run { [player] send in
-                    for await time in await player.currentTime() where time.isValid {
-                        await send(.playbackTimeUpdated(time))
-                    }
-                }
-                .cancellable(id: CancelID.timeUpdates)
-
-            case .gestureStarted:
-                state.isDragging = true
-                haptics.impactOccurred(.light)
-                return .cancel(id: CancelID.timeUpdates)
+                )
+                .cancellable(id: CancelID.observe, cancelInFlight: true)
 
             case let .gestureChanged(point, size):
-                guard state.duration > 0 else { return .none }
-                
-                let progress = point.x / size.width
-                let newTime = progress * state.duration
-                let clampedTime = newTime.clamped(to: 0...state.duration)
-                state.currentTime = clampedTime
-                let targetTime = CMTime(seconds: clampedTime, preferredTimescale: 600)
-                player.seek(targetTime)
-                return .none
+                guard state.duration.isFinite, state.duration > 0,
+                      size.width.isFinite, size.width > 0, point.x.isFinite else { return .none }
+                let effect = seek(to: point.x / size.width, state: &state)
+                guard !state.isDragging else { return effect }
+                state.isDragging = true
+                return .merge(effect, .run { _ in haptics.impactOccurred(.light) })
+
+            case let .accessibilityProgressAdjusted(delta):
+                guard delta.isFinite, state.duration.isFinite, state.duration > 0 else { return .none }
+                return seek(to: state.progress + delta, state: &state)
 
             case .gestureEnded:
                 state.isDragging = false
-                return .send(.startTimeUpdates)
+                return .none
 
             case let .playbackTimeUpdated(time):
-                guard !state.isDragging else { return .none }
-                state.currentTime = time.seconds
+                guard !state.isDragging, state.duration > 0, time.seconds.isFinite else { return .none }
+                state.currentTime = time.seconds.clamped(to: 0...state.duration)
                 return .none
 
             case let .videoAssetLoaded(duration):
-                guard duration > 0 else { return .none }
+                guard duration.isFinite, duration > 0 else { return .none }
                 state.duration = duration
+                state.currentTime = state.currentTime.clamped(to: 0...duration)
                 return .none
             }
         }
     }
+
+    private func seek(to progress: Double, state: inout State) -> Effect<Action> {
+        let seconds = progress.clamped(to: 0...1) * state.duration
+        state.currentTime = seconds
+        return .run { @MainActor [player] _ in
+            guard !Task.isCancelled else { return }
+            player.seek(CMTime(seconds: seconds, preferredTimescale: 600))
+        }
+        .cancellable(id: CancelID.seek, cancelInFlight: true)
+    }
+
 }
 
 // MARK: - CustomSlider
 struct CustomSlider: View {
     // MARK: - Properties
-    let trackHeight: CGFloat = 8
-    let store: StoreOf<CustomSliderReducer>
-    
-    // MARK: - Initialization
-    init(
-        store: StoreOf<CustomSliderReducer>
-    ) {
-        self.store = store
-    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let trackHeight: CGFloat = 8
+    let store: StoreOf<PlaybackSlider>
 
     // MARK: - Body
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                sliderTrack(in: geometry)
+                Capsule()
+                    .foregroundStyle(.gray)
+                    .frame(height: trackHeight)
                 progressBar(in: geometry)
             }
-            .task { 
-                store.send(.onAppear)
-            }
-        }
-        .frame(height: trackHeight)
-    }
-    
-    // MARK: - View Components
-    private func sliderTrack(in geometry: GeometryProxy) -> some View {
-        Capsule()
-            .foregroundStyle(.gray)
-            .frame(height: trackHeight)
-            .onTapGesture { location in
-                handleSliderInteraction(at: location, in: geometry)
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(.rect)
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .onChanged { gesture in
-                        if !store.isDragging {
-                            store.send(.gestureStarted)
-                        }
-                        handleSliderInteraction(at: gesture.location, in: geometry)
-                    }
-                    .onEnded { _ in
-                        store.send(.gestureEnded)
-                    }
+                    .onChanged { store.send(.gestureChanged($0.location, size: geometry.size)) }
+                    .onEnded { _ in store.send(.gestureEnded) }
             )
-            .contentShape(.rect)
+        }
+        .frame(height: 44)
+        .task { await store.send(.task).finish() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Playback position", bundle: .module))
+        .accessibilityValue(Text(store.progress, format: .percent.precision(.fractionLength(0))))
+        .accessibilityAdjustableAction(accessibilityProgressAdjusted)
     }
-    
+
+    private func accessibilityProgressAdjusted(_ direction: AccessibilityAdjustmentDirection) {
+        switch direction {
+        case .increment: store.send(.accessibilityProgressAdjusted(0.05))
+        case .decrement: store.send(.accessibilityProgressAdjusted(-0.05))
+        @unknown default: break
+        }
+    }
+
     private func progressBar(in geometry: GeometryProxy) -> some View {
         Capsule()
             .foregroundStyle(Color.primary1)
@@ -171,21 +158,17 @@ struct CustomSlider: View {
                 width: CGFloat(store.progress) * geometry.size.width,
                 height: trackHeight
             )
+            .animation(
+                reduceMotion || store.isDragging ? nil : .linear(duration: VideoPlayerClient.updateInterval),
+                value: store.progress
+            )
+            .allowsHitTesting(false)
     }
     
-    private func handleSliderInteraction(at point: CGPoint, in geometry: GeometryProxy) {
-        store.send(.gestureChanged(point, size: geometry.size))
-    }
 }
 
 private extension Double {
     func clamped(to range: ClosedRange<Double>) -> Double {
-        min(max(self, range.lowerBound), range.upperBound)
-    }
-}
-
-private extension CMTime {
-    var isValid: Bool {
-        self != .indefinite && self != .invalid
+        Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
     }
 }

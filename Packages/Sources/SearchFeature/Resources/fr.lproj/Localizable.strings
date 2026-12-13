@@ -8,25 +8,10 @@
 "Artist" = "Artiste";
 
 /* No comment provided by engineer. */
-"Modeling" = "Modélisation";
-
-/* No comment provided by engineer. */
-"Recent Uploaded" = "Récemment téléchargés";
-
-/* No comment provided by engineer. */
 "Videos" = "Vidéos";
 
 /* No comment provided by engineer. */
-"New" = "Nouveau";
-
-/* No comment provided by engineer. */
 "Best artist" = "Meilleur artiste";
-
-/* No comment provided by engineer. */
-"Recent uploaded" = "Récemment téléchargé";
-
-/* No comment provided by engineer. */
-"Top 50 artist of the month" = "Top 50 artistes du mois";
 
 /* No comment provided by engineer. */
 "Suggestions" = "Suggestions";
@@ -46,8 +31,12 @@
 /* No comment provided by engineer. */
 "No results found for '%@'" = "Aucun résultat pour « %@ »";
 
-/* NFT thumbnail accessibility label. */
-"NFT artwork" = "Œuvre NFT";
-
 /* Broken NFT thumbnail accessibility label. */
 "NFT artwork unavailable" = "Œuvre NFT indisponible";
+
+"Title" = "Titre";
+"Sort by" = "Trier par";
+"Collection" = "Collection";
+"Could not load collection" = "Impossible de charger la collection";
+"Retry" = "Réessayer";
+"Play preview for %@" = "Lire l’aperçu de %@";

@@ -16,7 +16,7 @@ struct RootTabIcon: View {
                 .frame(width: 30, height: 30)
 
         default:
-            Image(tab.systemImage, bundle: .module)
+            Image(tab.imageName, bundle: .module)
                 .renderingMode(.template)
         }
     }

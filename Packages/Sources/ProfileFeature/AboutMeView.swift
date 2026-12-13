@@ -1,12 +1,3 @@
-//
-//  AboutMeView.swift
-//
-//
-//  Created by Hilal Hakkani on 26/05/2024.
-//
-
-import ComposableArchitecture
-import SharedModels
 import StyleGuide
 import SwiftUI
 
@@ -31,12 +22,12 @@ struct AboutMeItemView: View {
                 .padding(.horizontal, 12)
 
             VStack(alignment: .leading) {
-                Text(title)
+                Text(LocalizedStringKey(title), bundle: .module)
                     .foregroundStyle(Color.neutral3)
-                    .font(.custom(FontName.poppinsRegular.rawValue, size: 12))
+                    .font(Font(.poppinsRegular, size: 12))
                 Text(count)
                     .foregroundStyle(Color.neutral2)
-                    .font(.custom(FontName.poppinsBold.rawValue, size: 18))
+                    .font(Font(.poppinsBold, size: 18))
             }
 
             Spacer()

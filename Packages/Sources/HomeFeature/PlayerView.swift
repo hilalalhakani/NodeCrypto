@@ -10,52 +10,71 @@ import StyleGuide
 import SwiftUI
 import ComposableArchitecture
 import SharedModels
+import SharedViews
+
+public extension NFTItem {
+    var hasPlayablePreview: Bool {
+        guard let url = URL(string: videoURL) else { return false }
+        return url.isFileURL || (["https", "http"].contains(url.scheme?.lowercased() ?? "") && url.host != nil)
+    }
+}
+
+public extension View {
+    func playerPresentation(item: Binding<StoreOf<PlayerFeature>?>) -> some View {
+        #if canImport(UIKit)
+        fullScreenCover(item: item) { PlayerView(store: $0) }
+        #else
+        sheet(item: item) { PlayerView(store: $0) }
+        #endif
+    }
+}
 
 @Reducer
-public struct PlayerViewReducer {
+public struct PlayerFeature: Sendable {
     // MARK: - Properties
+    @Dependency(\.dismiss) var dismiss
     @Dependency(\.videoPlayer) var player
+    private enum CancelID { case playback, playPause, volume }
 
     // MARK: - State
     @ObservableState
     public struct State: Equatable, Sendable {
-        public var isPlaying: Bool
         public var areControlsHidden: Bool
+        public var isPlaying: Bool
         public var nft: NFTItem
-        public var sliderState: CustomSliderReducer.State
+        public var sliderState: PlaybackSlider.State
         public var volume: Double
 
         public init(
             isPlaying: Bool = true,
             areControlsHidden: Bool = false,
             nft: NFTItem,
-            sliderState: CustomSliderReducer.State = .init(),
+            sliderState: PlaybackSlider.State = .init(),
             volume: Double = 0.4
         ) {
             self.isPlaying = isPlaying
             self.areControlsHidden = areControlsHidden
             self.nft = nft
             self.sliderState = sliderState
-            self.volume = volume
+            self.volume = volume.isFinite ? min(1, max(0, volume)) : 0
         }
     }
 
     // MARK: - Action
-    @CasePathable
-    public enum DelegateAction: Sendable {
-        case playerClosed
-    }
+    public enum Action: ViewAction, Sendable {
+        case playbackStatusChanged(AVPlayer.TimeControlStatus)
+        case slider(PlaybackSlider.Action)
+        case view(View)
 
-    @CasePathable
-    public enum Action: BindableAction, Sendable {
-        case binding(BindingAction<State>)
-        case delegate(DelegateAction)
-        case hideControlsButtonTapped
-        case onAppear
-        case playPauseButtonTapped
-        case showControlsTapped
-        case slider(CustomSliderReducer.Action)
-        case stopPlayerButtonTapped
+        @CasePathable
+        public enum View: BindableAction, Sendable {
+            case binding(BindingAction<State>)
+            case hideControlsButtonTapped
+            case playPauseButtonTapped
+            case showControlsTapped
+            case stopPlayerButtonTapped
+            case task
+        }
     }
     
     // MARK: - Initialization
@@ -63,104 +82,125 @@ public struct PlayerViewReducer {
 
     // MARK: - Reducer
     public var body: some ReducerOf<Self> {
-        BindingReducer()
+        BindingReducer(action: \.view)
 
         Scope(state: \.sliderState, action: \.slider) {
-            CustomSliderReducer()
+            PlaybackSlider()
         }
 
         Reduce { state, action in
             switch action {
-            case .binding(\.volume):
-                player.setVolume(Float(state.volume))
-                return .none
+            case .view(.binding(\.volume)):
+                state.volume = state.volume.isFinite ? min(1, max(0, state.volume)) : 0
+                return .run { @MainActor [player, volume = Float(state.volume)] _ in
+                    guard !Task.isCancelled else { return }
+                    player.setVolume(volume)
+                }
+                .cancellable(id: CancelID.volume, cancelInFlight: true)
                 
-            case .binding:
+            case .view(.binding):
                 return .none
 
-            case .delegate:
-                return .none
-
-            case .hideControlsButtonTapped:
+            case .view(.hideControlsButtonTapped):
                 state.areControlsHidden = true
                 return .none
 
-            case .onAppear:
-                player.load(state.nft.videoURL)
+            case .view(.task):
+                return .run { @MainActor [player, url = state.nft.videoURL, volume = Float(state.volume)] send in
+                    try Task.checkCancellation()
+                    let playback = player.start(url, volume)
+                    defer { playback.stop() }
+                    for await status in playback.statuses {
+                        send(.playbackStatusChanged(status))
+                    }
+                }
+                .cancellable(id: CancelID.playback, cancelInFlight: true)
+
+            case let .playbackStatusChanged(status):
+                state.isPlaying = status != .paused
                 return .none
 
-            case .playPauseButtonTapped:
-                let isPlaying = player.isPlaying()
-                isPlaying ? player.pause() : player.play()
-                state.isPlaying = !isPlaying
-                return .none
+            case .view(.playPauseButtonTapped):
+                state.isPlaying.toggle()
+                return .run { @MainActor [player, isPlaying = state.isPlaying] _ in
+                    guard !Task.isCancelled else { return }
+                    if isPlaying { player.play() } else { player.pause() }
+                }
+                .cancellable(id: CancelID.playPause, cancelInFlight: true)
 
-            case .showControlsTapped:
+            case .view(.showControlsTapped):
                 state.areControlsHidden = false
                 return .none
 
             case .slider:
                 return .none
 
-            case .stopPlayerButtonTapped:
-                player.destroy()
-                return .send(.delegate(.playerClosed))
+            case .view(.stopPlayerButtonTapped):
+                return .run { _ in await dismiss() }
             }
         }
     }
 }
 
+@ViewAction(for: PlayerFeature.self)
 public struct PlayerView: View {
     // MARK: - Properties
-    @Bindable public var store: StoreOf<PlayerViewReducer>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Bindable public var store: StoreOf<PlayerFeature>
+    @State private var videoReady = false
 
     // MARK: - Initialization
-    public init(store: StoreOf<PlayerViewReducer>) {
+    public init(store: StoreOf<PlayerFeature>) {
         self.store = store
     }
 
     // MARK: - Body
     public var body: some View {
-        VideoPlayerView()
-            .ignoresSafeArea()
-            .background {
-                Color.black
-                    .ignoresSafeArea()
+        ZStack {
+            Color.black
+            VideoPlayerView { videoReady = $0 }
+            if !videoReady {
+                RemoteImageView(store.nft.image)
+                    .aspectRatio(contentMode: .fit)
+                    .accessibilityHidden(true)
             }
-            .onTapGesture {
-                showControlsTapped()
-            }
-            .safeAreaInset(edge: .bottom) {
-                controlsOverlay
-            }
-            .task {
-                await onAppear()
-            }
+        }
+        .ignoresSafeArea()
+        .onTapGesture { send(.showControlsTapped) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Show playback controls", bundle: .module))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { send(.showControlsTapped) }
+        .accessibilityHidden(!store.areControlsHidden)
+        .overlay { controlsOverlay }
+        .task { await send(.task).finish() }
     }
     
     // MARK: - View Components
     private var controlsOverlay: some View {
         VStack {
-            Button(action: stopPlayerButtonTapped) {
+            Button { send(.stopPlayerButtonTapped) } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 30))
-                    .foregroundColor(.white)
+                    .foregroundStyle(.white)
                     .padding()
             }
+            .accessibilityLabel(Text("Close preview", bundle: .module))
             .frame(maxWidth: .infinity, alignment: .trailing)
 
             Spacer()
 
             VStack(spacing: 7) {
-                ItemDetails()
+                ItemDetails(nft: store.nft)
 
                 VStack(spacing: 10) {
                     HStack {
-                        Button(action: playPauseButtonTapped) {
+                        Button { send(.playPauseButtonTapped) } label: {
                             Image(systemName: store.isPlaying ? "pause.fill" : "play.fill")
                                 .frame(width: 20, height: 20)
                                 .foregroundStyle(Color.neutral2)
                         }
+                        .accessibilityLabel(Text(store.isPlaying ? "Pause" : "Play", bundle: .module))
 
                         CustomSlider(
                             store: store.scope(
@@ -169,11 +209,12 @@ public struct PlayerView: View {
                             )
                         )
 
-                        Button(action: hideControlsButtonTapped) {
+                        Button { send(.hideControlsButtonTapped) } label: {
                             Image(systemName: "arrow.down.right.and.arrow.up.left")
                                 .frame(width: 20, height: 20)
                                 .foregroundStyle(Color.neutral2)
                         }
+                        .accessibilityLabel(Text("Hide playback controls", bundle: .module))
                     }
                     .frame(height: 44)
 
@@ -183,7 +224,7 @@ public struct PlayerView: View {
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
                 .background(.white)
-                .cornerRadius(20)
+                .clipShape(.rect(cornerRadius: 20))
 
             }
             .padding(.vertical, 40)
@@ -192,61 +233,26 @@ public struct PlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .opacity(store.areControlsHidden ? 0 : 1)
-        .animation(.easeInOut(duration: 0.3), value: store.areControlsHidden)
+        .allowsHitTesting(!store.areControlsHidden)
+        .accessibilityHidden(store.areControlsHidden)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: store.areControlsHidden)
     }
 
-    @ViewBuilder
     private var volumeIndicator: some View {
         HStack {
             Image(systemName: "speaker.fill")
                 .foregroundStyle(Color.neutral2)
-            Slider(
-                value: $store.volume, in: 0...1
-            )
-            .tint(Color.neutral2)
+            Slider(value: $store.volume, in: 0...1)
+                .accessibilityLabel(Text("Volume", bundle: .module))
+                .tint(Color.neutral2)
             Image(systemName: "speaker.wave.3.fill")
                 .foregroundStyle(Color.neutral2)
         }
     }
     
-    // MARK: - Methods
-    private func showControlsTapped() {
-        store.send(.showControlsTapped)
-    }
-
-    private func stopPlayerButtonTapped() {
-        store.send(.stopPlayerButtonTapped)
-    }
-
-    private func playPauseButtonTapped() {
-        store.send(.playPauseButtonTapped)
-    }
-
-    private func hideControlsButtonTapped() {
-        store.send(.hideControlsButtonTapped)
-    }
-
-    private func onAppear() async {
-        store.send(.onAppear)
-    }
 }
 
 // MARK: - Preview
 #Preview {
-    PlayerView(
-        store: .init(
-            initialState: .init(
-                nft: .init(
-                    image: "",
-                    name: "",
-                    creator: "",
-                    creatorImage: "",
-                    price: "",
-                    cryptoPrice: "",
-                    videoURL: ""
-                )
-            ),
-            reducer: { PlayerViewReducer() }
-        )
-    )
+    PlayerView(store: Store(initialState: PlayerFeature.State(nft: .mock2)) { PlayerFeature() })
 }

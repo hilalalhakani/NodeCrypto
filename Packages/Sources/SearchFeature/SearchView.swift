@@ -6,189 +6,150 @@
 //
 
 import APIClient
+import ComposableArchitecture
+import HomeFeature
+import SharedModels
 import SwiftUI
 import SharedViews
 import StyleGuide
-import ComposableArchitecture
-import TCAHelpers
-import Dependencies
-import NavigatorUI
 
 @Reducer
-public struct SearchFeatureReducer: Sendable {
-    @Dependency(\.apiClient.profile) var profileAPI
+public struct Search: Sendable {
+    @Dependency(\.apiClient.home) var catalog
+    private enum CancelID { case load }
     
     // MARK: - Initialization
     public init() {}
 
     // MARK: - State
-    public enum SearchDestination: Equatable, Sendable {
+    public enum SearchDestination: Hashable, Sendable {
         case bestArtist
         case recentUploaded
         case videos
-        case modeling
     }
 
     @ObservableState
     public struct State: Equatable, Sendable {
-        public var searchBar: SearchBarReducer.State = .init()
-        public var searchHistory: [String] = []
-        public var isSearching: Bool = false
-        public var selectedDestination: SearchDestination? = nil
-        public var selectedTitle: String = "Hot Bids"
-        public var titles = ["Hot Bids", "Hot collection", "Hot artist"]
-        public var searchResults: IdentifiedArrayOf<NFT> = []
         public var isLoading = true
+        public var loadFailed = false
+        @Presents public var player: PlayerFeature.State?
+        public var searchHistory: [String] = []
+        public var searchResults: IdentifiedArrayOf<NFTItem> = []
+        public var searchText = ""
+        public var selectedDestination: SearchDestination?
+        public var selectedSort: SortOrder = .title
+
+        public var isSearching: Bool { !query.isEmpty }
+        var query: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+        public var matchingItems: [NFTItem] {
+            let query = self.query
+            return searchResults.filter {
+                query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
+                    || $0.creator.localizedCaseInsensitiveContains(query)
+            }.sorted { lhs, rhs in
+                switch selectedSort {
+                case .title: lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                case .artist: lhs.creator.localizedStandardCompare(rhs.creator) == .orderedAscending
+                }
+            }
+        }
 
         public init(
-            searchBar: SearchBarReducer.State = .init(),
+            searchText: String = "",
             searchHistory: [String] = [],
-            isSearching: Bool = false,
             selectedDestination: SearchDestination? = nil,
-            selectedTitle: String = "Hot Bids",
-            titles: [String] = ["Hot Bids", "Hot collection", "Hot artist"],
-            searchResults: IdentifiedArrayOf<NFT> = [],
+            searchResults: IdentifiedArrayOf<NFTItem> = [],
             isLoading: Bool = true
         ) {
-            self.searchBar = searchBar
+            self.searchText = searchText
             self.searchHistory = searchHistory
-            self.isSearching = isSearching
             self.selectedDestination = selectedDestination
-            self.selectedTitle = selectedTitle
-            self.titles = titles
             self.searchResults = searchResults
             self.isLoading = isLoading
         }
     }
 
-    // MARK: - Action
-    @CasePathable
-    public enum Action: TCAFeatureAction, Sendable {
-        case view(ViewAction)
-        case `internal`(InternalAction)
-        case delegate(DelegateAction)
-        case searchBar(SearchBarReducer.Action)
+    public enum SortOrder: Hashable, Sendable { case title, artist }
+
+    public enum Action: ViewAction, Sendable {
+        case catalogResponse(Result<[NFTItem], any Error>)
+        case player(PresentationAction<PlayerFeature.Action>)
+        case view(View)
+
+        @CasePathable
+        public enum View: Sendable {
+            case clearHistoryButtonTapped
+            case destinationChanged(SearchDestination?)
+            case historyItemTapped(String)
+            case nftTapped(NFTItem.ID)
+            case retryButtonTapped
+            case searchSubmitted
+            case searchTextChanged(String)
+            case sortChanged(SortOrder)
+            case task
+        }
     }
 
-    @CasePathable
-    public enum InternalAction: Sendable {
-        case onSelectedTitleChange(String)
-        case onGetNFTResponse(Result<[NFT], Error>)
-        case onSelectedDestinationChange(SearchDestination?)
-    }
-
-    @CasePathable
-    public enum DelegateAction: Sendable {}
-
-    @CasePathable
-    public enum ViewAction: Sendable {
-        case searchResultTapped(String)
-        case historyItemTapped(String)
-        case destinationSelected(SearchDestination)
-        case clearSearchHistory
-        case onAppear
-    }
-
-    // MARK: - Reducer
     public var body: some ReducerOf<Self> {
-        Scope(state: \.searchBar, action: \.searchBar) {
-            SearchBarReducer()
-        }
-
-        CombineReducers {
-            NestedAction(\.view) { state, action in
-                switch action {
-                case .onAppear:
-                    return .run { send in
-                        await send(
-                            .internal(
-                                .onGetNFTResponse(
-                                    .init(catching: {
-                                        try await profileAPI.getSavedNFT()
-                                    })
-                                )
-                            )
-                        )
-                    }
-
-                case .clearSearchHistory:
-                    state.searchHistory.removeAll()
-                    return .none
-                case .destinationSelected(let selectedDestination):
-                    state.selectedDestination = selectedDestination
-                    return .none
-                default:
-                    return .none
-                }
-            }
-
-            NestedAction(\.internal) { state, action in
-                switch action {
-                case let .onGetNFTResponse(result):
-                    switch result {
-                    case .success(let nfts):
-                        state.searchResults = .init(uniqueElements: nfts)
-                        state.isLoading = false
-                    case .failure:
-                        state.isLoading = false
-                    }
-                    return .none
-                case .onSelectedTitleChange(let title):
-                    state.selectedTitle = title
-                    return .none
-                default:
-                    return .none
-                }
-            }
-        }
-
-        NestedAction(\.searchBar) { state, action in
+        Reduce { state, action in
             switch action {
-                case .delegate(let delegateAction):
-                    switch delegateAction {
-                        case let .searchTextDidChange(text):
-                            state.isSearching = !text.isEmpty
-                            return .none
+            case .view(.task), .view(.retryButtonTapped):
+                state.isLoading = state.searchResults.isEmpty
+                state.loadFailed = false
+                return .run { [catalog] send in
+                    await send(.catalogResponse(Result { try await catalog.getNFTs() }))
+                }
+                .cancellable(id: CancelID.load, cancelInFlight: true)
 
-                        case .searchDidClear:
-                            state.isSearching = false
-                            return .none
+            case .view(.clearHistoryButtonTapped):
+                state.searchHistory.removeAll()
 
-                        case .searchSubmitted:
-                            state.searchHistory.append(state.searchBar.searchText)
-                            return .none
-                    }
-                default:
-                    return .none
+            case let .view(.historyItemTapped(query)), let .view(.searchTextChanged(query)):
+                state.searchText = query
+
+            case let .view(.nftTapped(id)):
+                guard state.player == nil, let nft = state.searchResults[id: id], nft.hasPlayablePreview
+                else { return .none }
+                state.player = .init(nft: nft)
+
+            case .player:
+                return .none
+
+            case .view(.searchSubmitted):
+                let query = state.query
+                guard !query.isEmpty else { return .none }
+                state.searchHistory.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
+                state.searchHistory.append(query)
+
+            case let .view(.sortChanged(sort)):
+                state.selectedSort = sort
+
+            case let .view(.destinationChanged(destination)):
+                state.selectedDestination = destination
+
+            case let .catalogResponse(.success(nfts)):
+                state.searchResults = .init(nfts, uniquingIDsWith: { first, _ in first })
+                state.isLoading = false
+
+            case .catalogResponse(.failure):
+                state.loadFailed = true
+                state.isLoading = false
             }
-
+            return .none
         }
+        .ifLet(\.$player, action: \.player) { PlayerFeature() }
     }
 }
 
-extension SearchFeatureReducer.SearchDestination: NavigationDestination {
-    public var body: some View {
-        switch self {
-        case .bestArtist:
-            Text("Artist", bundle: .module)
-        case .modeling:
-            Text("Modeling", bundle: .module)
-        case .recentUploaded:
-            Text("Recent Uploaded", bundle: .module)
-        case .videos:
-            Text("Videos", bundle: .module)
-        }
-    }
-}
-
-// MARK: - SearchView
+@ViewAction(for: Search.self)
 public struct SearchView: View {
     // MARK: - Properties
-    @Bindable var store: StoreOf<SearchFeatureReducer>
-    @Environment(\.navigator) private var navigator
+    @Bindable public var store: StoreOf<Search>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // MARK: - Initialization
-    public init(store: StoreOf<SearchFeatureReducer>) {
+    public init(store: StoreOf<Search>) {
         self.store = store
     }
 
@@ -198,48 +159,48 @@ public struct SearchView: View {
             headerTitle
             searchBarView
             contentView
-                .transition(.opacity)
+                .animation(reduceMotion ? nil : .easeInOut, value: store.isSearching)
         }
-        .animation(.easeInOut, value: store.isSearching)
-        .task { onAppearTask() }
+        .task { await send(.task).finish() }
+        .navigationDestination(item: $store.selectedDestination.sending(\.view.destinationChanged)) { destination in
+            destinationView(destination)
+                .task { await send(.task).finish() }
+        }
     }
 
-    // MARK: - Private Methods
-    private func onAppearTask() {
-        store.send(.view(.onAppear))
-    }
-
-    private func onTitleChange(_ title: String) {
-        store.send(.internal(.onSelectedTitleChange(title)))
-    }
-
-    private func onDestinationSelected(_ destination: SearchFeatureReducer.SearchDestination) {
-        store.send(.view(.destinationSelected(destination)))
-        navigator.navigate(to: destination)
-    }
-
-    private func onHistoryItemTapped(_ item: String) {
-        store.send(.view(.historyItemTapped(item)))
-    }
-
-    private func onClearSearchHistory() {
-        store.send(.view(.clearSearchHistory))
+    @ViewBuilder
+    private func destinationView(_ destination: Search.SearchDestination) -> some View {
+        if store.isLoading {
+            ProgressView()
+        } else if store.loadFailed {
+            retryView
+        } else {
+            switch destination {
+            case .bestArtist:
+                List(Array(Set(store.searchResults.map(\.creator))).sorted(), id: \.self) { Text($0) }
+                    .navigationTitle(Text("Artist", bundle: .module))
+            case .recentUploaded:
+                nftGrid(store.searchResults.elements)
+                    .navigationTitle(Text("Collection", bundle: .module))
+            case .videos:
+                nftGrid(store.searchResults.filter(\.hasPlayablePreview))
+                    .navigationTitle(Text("Videos", bundle: .module))
+            }
+        }
     }
 
     private var headerTitle: some View {
         Text("Discover", bundle: .module)
             .foregroundStyle(Color.neutral2)
-            .font(.custom(FontName.poppinsBold.rawValue, size: 24))
+            .font(Font(.poppinsBold, size: 24))
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var searchBarView: some View {
         SearchBar(
-            store: store.scope(
-                state: \.searchBar,
-                action: \.searchBar
-            )
+            searchText: $store.searchText.sending(\.view.searchTextChanged),
+            onSubmit: { send(.searchSubmitted) }
         )
         .padding(.horizontal, 25)
     }
@@ -247,14 +208,16 @@ public struct SearchView: View {
     @ViewBuilder
     private var contentView: some View {
         if store.isSearching {
-            ZStack(alignment: .bottom) {
+            VStack {
+                Picker(selection: $store.selectedSort.sending(\.view.sortChanged)) {
+                    Text("Title", bundle: .module).tag(Search.SortOrder.title)
+                    Text("Artist", bundle: .module).tag(Search.SortOrder.artist)
+                } label: {
+                    Text("Sort by", bundle: .module)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
                 searchResults
-                ExpandingMenuButton(
-                    selectedTitle: $store.selectedTitle.sending(
-                        \.internal.onSelectedTitleChange
-                    ),
-                    titles: store.titles
-                )
             }
         } else {
             suggestionsForm
@@ -270,52 +233,69 @@ public struct SearchView: View {
     }
 
     @ViewBuilder private var searchResults: some View {
-        if store.searchResults.isEmpty {
-            noResultsView
+        if store.isLoading {
+            ProgressView()
+        } else if store.loadFailed {
+            retryView
         } else {
-            nftGridView
+            let items = store.matchingItems
+            if items.isEmpty {
+                noResultsView
+            } else {
+                nftGrid(items)
+            }
         }
     }
 
     private var noResultsView: some View {
-        Text(
-            String(
-                format: String(localized: "No results found for '%@'", bundle: .module),
-                store.searchBar.searchText
-            )
-        )
-        .foregroundStyle(Color.neutral4)
-        .frame(maxHeight: .infinity, alignment: .center)
+        Text("No results found for '\(store.searchText)'", bundle: .module)
+            .foregroundStyle(Color.neutral4)
+            .frame(maxHeight: .infinity, alignment: .center)
     }
 
-    private var nftGridView: some View {
+    private var retryView: some View {
+        VStack {
+            Text("Could not load collection", bundle: .module)
+            Button { send(.retryButtonTapped) } label: { Text("Retry", bundle: .module) }
+        }
+    }
+
+    private func nftGrid(_ items: [NFTItem]) -> some View {
         ScrollView {
             LazyVGrid(columns: gridLayout, spacing: 20) {
-                ForEach(store.searchResults) { nft in
-                    nftCellView(nft)
+                ForEach(items) { nft in
+                    if nft.hasPlayablePreview {
+                        Button { send(.nftTapped(nft.id)) } label: {
+                            nftCellView(nft)
+                                .overlay { videoIndicator }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Play preview for \(nft.name)", bundle: .module))
+                    } else {
+                        nftCellView(nft)
+                    }
                 }
             }
             .padding()
         }
+        .playerPresentation(item: $store.scope(\.$player, action: \.player))
     }
 
     @ViewBuilder
-    private func nftCellView(_ nft: NFT) -> some View {
-        if let url = URL(string: nft.imageURL) {
+    private func nftCellView(_ nft: NFTItem) -> some View {
+        if let url = URL(string: nft.image) {
             SharedViews.RemoteImageView(url: url)
                 .frame(height: 168)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(alignment: .topLeading) {
-                    if nft.isNew {
-                        newBadgeLabel
-                    }
+                .overlay(alignment: .bottomLeading) {
+                    Text(nft.name)
+                        .font(.caption.bold())
+                        .foregroundStyle(.white)
+                        .padding(6)
+                        .background(.black.opacity(0.7), in: .capsule)
+                        .padding(8)
                 }
-                .overlay(alignment: .center) {
-                    if nft.isVideo {
-                        videoIndicator
-                    }
-                }
-                .accessibilityLabel(Text("NFT artwork", bundle: .module))
+                .accessibilityLabel(Text("\(nft.name), \(nft.creator)"))
         } else {
             RoundedRectangle(cornerRadius: 16)
                 .fill(Color.neutral6)
@@ -326,16 +306,6 @@ public struct SearchView: View {
                 }
                 .accessibilityLabel(Text("NFT artwork unavailable", bundle: .module))
         }
-    }
-
-    private var newBadgeLabel: some View {
-        Text("New", bundle: .module)
-            .padding(8)
-            .foregroundStyle(Color.neutral8)
-            .font(.custom(FontName.dmSansBold.rawValue, size: 14))
-            .background(Color.primary4)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
-            .padding(8)
     }
 
     private var videoIndicator: some View {
@@ -359,28 +329,25 @@ public struct SearchView: View {
                 .bestArtist,
                 icon: "star.fill",
                 color: .yellow,
-                title: String(localized: "Best artist", bundle: .module),
-                subtitle: String(localized: "Top 50 artist of the month", bundle: .module)
+                title: "Best artist"
             )
 
             suggestionLink(
                 .recentUploaded,
                 icon: "square.and.arrow.up.fill",
                 color: .green,
-                title: String(localized: "Recent uploaded", bundle: .module),
-                subtitle: String(localized: "Top 50 artist of the month", bundle: .module)
+                title: "Collection"
             )
 
             suggestionLink(
                 .videos,
                 icon: "play.circle.fill",
                 color: .red,
-                title: String(localized: "Videos", bundle: .module),
-                subtitle: String(localized: "Top 50 artist of the month", bundle: .module)
+                title: "Videos"
             )
         } header: {
             Text("Suggestions", bundle: .module)
-                .font(.custom(FontName.poppinsRegular.rawValue, size: 12))
+                .font(Font(.poppinsRegular, size: 12))
                 .foregroundStyle(Color.neutral4)
         }
     }
@@ -400,13 +367,13 @@ public struct SearchView: View {
             }
         } header: {
             Text("Search history", bundle: .module)
-                .font(.custom(FontName.poppinsRegular.rawValue, size: 12))
+                .font(Font(.poppinsRegular, size: 12))
                 .foregroundStyle(Color.neutral4)
         }
     }
 
     private func historyItemRow(_ item: String) -> some View {
-        Button { onHistoryItemTapped(item) } label: {
+        Button { send(.historyItemTapped(item)) } label: {
             HStack {
                 Image(systemName: "clock.arrow.circlepath")
                     .foregroundStyle(.secondary)
@@ -418,20 +385,19 @@ public struct SearchView: View {
     }
 
     private var clearHistoryButton: some View {
-        Button { onClearSearchHistory() } label: {
+        Button { send(.clearHistoryButtonTapped) } label: {
             Text("Clear History", bundle: .module)
         }
         .foregroundStyle(.red)
     }
 
     private func suggestionLink(
-        _ destination: SearchFeatureReducer.SearchDestination,
+        _ destination: Search.SearchDestination,
         icon: String,
         color: Color,
-        title: String,
-        subtitle: String
+        title: LocalizedStringKey
     ) -> some View {
-        Button { onDestinationSelected(destination) } label: {
+        Button { send(.destinationChanged(destination)) } label: {
             HStack {
                 Image(systemName: icon)
                     .foregroundStyle(color)
@@ -441,11 +407,9 @@ public struct SearchView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
+                    Text(title, bundle: .module)
                         .font(.headline)
                         .foregroundStyle(Color.neutral2)
-                    Text(subtitle)
-                        .foregroundStyle(Color.neutral4)
                 }
 
                 Spacer()
@@ -463,11 +427,11 @@ public struct SearchView: View {
 #Preview {
     SearchView(
         store: Store(
-            initialState: SearchFeatureReducer.State(
+            initialState: Search.State(
                 searchHistory: ["Ethereum", "NFT", "DeFi"]
             )
         ) {
-            SearchFeatureReducer()
+            Search()
         }
     )
 }
@@ -475,14 +439,13 @@ public struct SearchView: View {
 #Preview {
     SearchView(
         store: Store(
-            initialState: SearchFeatureReducer.State(
-                searchBar: .init(searchText: "Bitcoin"),
+            initialState: Search.State(
+                searchText: "Bitcoin",
                 searchHistory: ["Ethereum", "NFT", "DeFi", "Web3"],
-                isSearching: true,
                 searchResults: []
             )
         ) {
-            SearchFeatureReducer()
+            Search()
         }
     )
 }

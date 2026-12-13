@@ -1,59 +1,37 @@
-/* No comment provided by engineer. */
 "New collectible" = "New collectible";
-
-/* No comment provided by engineer. */
 "Next" = "Next";
 
-/* No comment provided by engineer. */
-"Auto saved" = "Auto saved";
-
-/* No comment provided by engineer. */
 "Upload file" = "Upload file";
-
-/* No comment provided by engineer. */
 "Choose your file to upload" = "Choose your file to upload";
 
-/* No comment provided by engineer. */
-"PNG, GIF, WEBP, MP4 or MP3. Max 1Gb." = "PNG, GIF, WEBP, MP4 or MP3. Max 1Gb.";
-
-/* No comment provided by engineer. */
 "Item details" = "Item details";
-
-/* No comment provided by engineer. */
 "LABEL" = "LABEL";
-
-/* No comment provided by engineer. */
 "DESCRIPTION" = "DESCRIPTION";
-
-/* No comment provided by engineer. */
 "Fixed price" = "Fixed price";
-
-/* No comment provided by engineer. */
 "Live auction" = "Live auction";
-
-/* No comment provided by engineer. */
 "ROYALTIES" = "ROYALTIES";
 
-/* No comment provided by engineer. */
-"Upload item" = "Upload item";
-
-/* No comment provided by engineer. */
 "Collection" = "Collection";
-
-/* No comment provided by engineer. */
 "Choose an existing collection or create a new one" = "Choose an existing collection or create a new one";
-
-/* No comment provided by engineer. */
 "Create\ncollection" = "Create\ncollection";
-
-/* No comment provided by engineer. */
 "Describe your item" = "Describe your item";
-
-/* No comment provided by engineer. */
 "FIXED PRICE" = "FIXED PRICE";
-
-/* No comment provided by engineer. */
 "Unlock once purchased" = "Unlock once purchased";
-
-/* No comment provided by engineer. */
 "Put on sale" = "Put on sale";
+"Select images from your photo library." = "Select images from your photo library.";
+"Save collectible" = "Save collectible";
+"New collection" = "New collection";
+"Collection name" = "Collection name";
+"Cancel" = "Cancel";
+"Create" = "Create";
+"Could not save collectible" = "Could not save collectible";
+"Your selections are still here. Try saving again." = "Your selections are still here. Try saving again.";
+"Back" = "Back";
+"STARTING PRICE" = "STARTING PRICE";
+"Change selection" = "Change selection";
+"Describe what makes this item unique" = "Describe what makes this item unique";
+"For example, Redeemable Bitcoin Card" = "For example, Redeemable Bitcoin Card";
+"Content will be unlocked after successful transaction" = "Content will be unlocked after successful transaction";
+"You’ll receive bids on this item" = "You’ll receive bids on this item";
+"Could not save collection. Try again." = "Could not save collection. Try again.";
+"Currency" = "Currency";

@@ -18,5 +18,5 @@ struct SkipButton: View {
 }
 
 #Preview {
-    SkipButton() {}
+    SkipButton {}
 }

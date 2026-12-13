@@ -1,6 +1,3 @@
-import Foundation
-import SwiftUI
-
 public enum Tab: CaseIterable, Sendable {
   case home
   case search
@@ -8,7 +5,7 @@ public enum Tab: CaseIterable, Sendable {
   case notifications
   case profile
 
-  public var systemImage: String {
+  var imageName: String {
     switch self {
     case .home:
       return "HomeIcon"
@@ -23,7 +20,7 @@ public enum Tab: CaseIterable, Sendable {
     }
   }
 
-  public var title: String {
+  var title: String {
     switch self {
     case .home:
       return "Home"
@@ -36,9 +33,5 @@ public enum Tab: CaseIterable, Sendable {
     case .profile:
       return "Profile"
     }
-  }
-
-  public var index: Int {
-    Tab.allCases.firstIndex(of: self) ?? 0
   }
 }

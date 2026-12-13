@@ -1,127 +1,60 @@
-//
-//  ProfileSnapshotsTests.swift
-//
-//
-//  Created by Hilal Hakkani on 20/07/2024.
-//
-
 #if os(iOS)
-import APIClientLive
 import ComposableArchitecture
-import DependenciesTestSupport
-import Foundation
 import ProfileFeature
 import Root
 import SharedModels
-import SnapshotTesting
 import SwiftUI
 import Testing
-import UIKit
 
-@Suite(.dependencies {
-    $0.continuousClock = .immediate
-    $0.apiClient.profile = .mock()
-    $0.apiClient.profile.getUserInfo = { try await Task.never() }
-    $0.apiClient.profile.getSavedNFT = { try await Task.never() }
-    $0.defaultInMemoryStorage = .init()
-})
-@MainActor
-struct ProfileSnapshotsTests {
-
-    @Test
-    func testLoadingState() throws {
-        @Shared(.user) var user = .mock1
-        let store: StoreOf<ProfileFeatureReducer> = .init(initialState: .init()) {
-            ProfileFeatureReducer()
+extension DatabaseSnapshots {
+    @Suite
+    @MainActor
+    struct ProfileSnapshotsTests {
+        @Test func loadingProfile() {
+            let profile = Profile.State()
+            profile.$user = Shared(value: .mock1)
+            assertScreenSnapshot(NavigationStack { ProfileView(store: .snapshot(profile)) })
         }
 
-        let profileView = ProfileView(store: store)
-        try assert(profileView)
-    }
+        @Test(arguments: ScreenLanguage.allCases)
+        func onSale(_ language: ScreenLanguage) {
+            let state = loadedProfile(section: .onSale)
 
-    @Test
-    func testLoadedState_onSaleTab() throws {
-        @Shared(.user) var user = .mock1
-
-        let store: StoreOf<ProfileFeatureReducer> = .init(
-            initialState: .init(
-                nfts: nfts,
-                aboutMeItems: aboutmeItems,
-                isLoading: false,
-                selectedTitle: "on Sale"
+            assertScreenSnapshot(
+                NavigationStack { ProfileView(store: .snapshot(state)) },
+                language: language
             )
-        ) {
-            ProfileFeatureReducer()
         }
 
-        try assert(ProfileView(store: store))
-    }
+        @Test func aboutMe() {
+            let state = loadedProfile(section: .aboutMe)
 
-    @Test
-    func testLoadedState_aboutMeTab() throws {
-        @Shared(.user) var user = .mock1
+            assertScreenSnapshot(NavigationStack { ProfileView(store: .snapshot(state)) })
+        }
 
-        let store: StoreOf<ProfileFeatureReducer> = .init(
-            initialState: .init(
-                nfts: nfts,
-                aboutMeItems: aboutmeItems,
+        @Test func noCreatedItems() {
+            let state = loadedProfile(section: .created)
+
+            assertScreenSnapshot(NavigationStack { ProfileView(store: .snapshot(state)) })
+        }
+
+        @Test func profileActionsMenu() {
+            let state = RootFeature.State(menu: .profile, selectedTab: .profile)
+            state.profile.$user = Shared(value: .mock1)
+
+            assertScreenSnapshot(RootView(store: .snapshot(state)))
+        }
+
+        private func loadedProfile(section: Profile.Section) -> Profile.State {
+            let state = Profile.State(
+                nfts: [.mockImage, .mockVideo],
+                aboutMeItems: [.mockItems, .mockCollection, .mockFollowers],
                 isLoading: false,
-                selectedTitle: "about Me"
+                selectedSection: section
             )
-        ) {
-            ProfileFeatureReducer()
+            state.$user = Shared(value: .mock1)
+            return state
         }
-
-        try assert(ProfileView(store: store))
-    }
-
-    @Test
-    func testProfileActionsSheet() throws {
-        @Shared(.user) var user = .mock1
-
-        let store: StoreOf<RootFeature> = .init(
-            initialState: .init(showsProfileActionsList: true)
-        ) {
-            RootFeature()
-        }
-
-        let rootView = RootView(store: store)
-        try assert(rootView)
-    }
-
-    @Test
-    func testLoadedState_onSaleTab_french() throws {
-        @Shared(.user) var user = User.mock1
-
-        let store: StoreOf<ProfileFeatureReducer> = .init(
-            initialState: .init(
-                nfts: nfts,
-                aboutMeItems: aboutmeItems,
-                isLoading: false,
-                selectedTitle: "on Sale"
-            )
-        ) {
-            ProfileFeatureReducer()
-        }
-
-        try assert(
-            ProfileView(store: store)
-                .environment(\.locale, Locale(identifier: "fr")),
-            named: "testLoadedState_fr"
-        )
     }
 }
-
-// MARK: - Test Data
-
-private let nfts: [NFT] = [
-    .mockImage,
-    .mockVideo,
-]
-
-private let aboutmeItems: [AboutMeItem] = [
-    .mockItems,
-    .mockCollection,
-    .mockFollowers,
-]
 #endif
